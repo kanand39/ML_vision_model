@@ -231,3 +231,24 @@ MIT License — see [LICENSE](LICENSE) for details.
 ## 👨‍💻 Author
 
 **Keshav Anand** — Built with PyTorch on Apple Silicon 🍎
+
+---
+
+## 💾 Checkpoints
+
+- **Storage:** Checkpoints in `checkpoints/*.pt` are tracked with Git LFS because they exceed GitHub's 100 MB limit.
+- **If you pulled before the migration:** re-clone or reset your local branch to pick up LFS pointers:
+
+```bash
+git fetch origin
+git reset --hard origin/develop
+```
+
+- **After cloning or resetting:** install LFS and pull the real files:
+
+```bash
+git lfs install
+git lfs pull
+```
+
+- **Notes:** Checkpoints can be large (example: `novadet_best.pt` ≈ 414 MB). Consider hosting frequent/older checkpoints in GitHub Releases, S3, or other artifact storage to avoid consuming LFS quota.
