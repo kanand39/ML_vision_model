@@ -39,7 +39,7 @@ class VOCDataset(Dataset):
     def __init__(
         self,
         root: str = None,
-        year: str = "2012",
+        year: str = "2007",
         image_set: str = "train",
         transform=None,
         download: bool = True,
