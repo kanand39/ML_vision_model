@@ -1,0 +1,411 @@
+"""
+NovaDet Trainer.
+
+Time-limited training engine with FCOS target assignment, checkpoint management,
+and metric logging. Supports iterative 5-minute runs with resume capability.
+"""
+
+import torch
+import torch.nn as nn
+import time
+import json
+from pathlib import Path
+from tqdm import tqdm
+
+import sys
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from config import TrainConfig, ModelConfig, CHECKPOINT_DIR, BENCHMARK_FILE, get_device
+from novadet.model import NovaDet, FPN_STRIDES
+from novadet.losses import CombinedDetectionLoss
+from novadet.postprocess import generate_points
+
+
+class FCOSTargetAssigner:
+    """
+    Assigns ground truth boxes to FCOS grid points.
+    
+    Each point is assigned to the GT box it falls inside (if any),
+    constrained by per-level size limits.
+    """
+    
+    def __init__(self, strides: list[int], object_sizes: list[list[int]], num_classes: int):
+        self.strides = strides
+        self.object_sizes = object_sizes
+        self.num_classes = num_classes
+    
+    def assign(
+        self,
+        points_per_level: list[torch.Tensor],
+        gt_boxes: torch.Tensor,
+        gt_labels: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """
+        Assign targets to all points across all FPN levels.
+        
+        Args:
+            points_per_level: List of (Ni, 2) point coordinates per level
+            gt_boxes: (M, 4) ground truth boxes [x1, y1, x2, y2]
+            gt_labels: (M,) ground truth labels (1-indexed)
+        
+        Returns:
+            cls_targets: (total_points,) class labels (0=bg, >0=fg, -1=ignore)
+            reg_targets: (total_points, 4) regression targets [l, t, r, b]
+            ctr_targets: (total_points,) centerness targets
+        """
+        device = gt_boxes.device if gt_boxes.shape[0] > 0 else points_per_level[0].device
+        
+        all_cls_targets = []
+        all_reg_targets = []
+        all_ctr_targets = []
+        
+        for level_idx, points in enumerate(points_per_level):
+            num_points = points.shape[0]
+            size_min, size_max = self.object_sizes[level_idx]
+            
+            if gt_boxes.shape[0] == 0:
+                all_cls_targets.append(torch.zeros(num_points, dtype=torch.long, device=device))
+                all_reg_targets.append(torch.zeros(num_points, 4, dtype=torch.float32, device=device))
+                all_ctr_targets.append(torch.zeros(num_points, dtype=torch.float32, device=device))
+                continue
+            
+            # Compute distances from each point to each GT box edge
+            # points: (N, 2), gt_boxes: (M, 4)
+            x = points[:, 0].unsqueeze(1)  # (N, 1)
+            y = points[:, 1].unsqueeze(1)  # (N, 1)
+            
+            l = x - gt_boxes[:, 0].unsqueeze(0)  # (N, M)
+            t = y - gt_boxes[:, 1].unsqueeze(0)
+            r = gt_boxes[:, 2].unsqueeze(0) - x
+            b = gt_boxes[:, 3].unsqueeze(0) - y
+            
+            reg_targets_per_gt = torch.stack([l, t, r, b], dim=2)  # (N, M, 4)
+            
+            # Point must be inside the GT box (all distances > 0)
+            inside_mask = reg_targets_per_gt.min(dim=2)[0] > 0  # (N, M)
+            
+            # Size constraint: max distance must be within level's range
+            max_dist = reg_targets_per_gt.max(dim=2)[0]  # (N, M)
+            size_mask = (max_dist >= size_min) & (max_dist <= size_max)
+            
+            # Combined mask
+            valid_mask = inside_mask & size_mask  # (N, M)
+            
+            # For each point, find the best GT (smallest area)
+            gt_areas = (gt_boxes[:, 2] - gt_boxes[:, 0]) * (gt_boxes[:, 3] - gt_boxes[:, 1])  # (M,)
+            gt_areas = gt_areas.unsqueeze(0).expand(num_points, -1)  # (N, M)
+            
+            # Set invalid areas to very large
+            gt_areas = gt_areas.clone()
+            gt_areas[~valid_mask] = float('inf')
+            
+            # Best GT for each point
+            min_areas, best_gt_idx = gt_areas.min(dim=1)  # (N,)
+            
+            # Build targets
+            cls_target = torch.zeros(num_points, dtype=torch.long, device=device)
+            reg_target = torch.zeros(num_points, 4, dtype=torch.float32, device=device)
+            ctr_target = torch.zeros(num_points, dtype=torch.float32, device=device)
+            
+            # Points with valid assignments
+            pos_mask = min_areas < float('inf')
+            
+            if pos_mask.sum() > 0:
+                pos_indices = pos_mask.nonzero(as_tuple=True)[0]
+                assigned_gt = best_gt_idx[pos_mask]
+                
+                cls_target[pos_mask] = gt_labels[assigned_gt]
+                reg_target[pos_mask] = reg_targets_per_gt[pos_indices, assigned_gt]
+                
+                # Centerness: sqrt(min(l,r)/max(l,r) * min(t,b)/max(t,b))
+                assigned_reg = reg_target[pos_mask]
+                lr = torch.min(assigned_reg[:, 0], assigned_reg[:, 2]) / \
+                     torch.max(assigned_reg[:, 0], assigned_reg[:, 2]).clamp(min=1e-7)
+                tb = torch.min(assigned_reg[:, 1], assigned_reg[:, 3]) / \
+                     torch.max(assigned_reg[:, 1], assigned_reg[:, 3]).clamp(min=1e-7)
+                ctr_target[pos_mask] = torch.sqrt(lr * tb)
+            
+            all_cls_targets.append(cls_target)
+            all_reg_targets.append(reg_target)
+            all_ctr_targets.append(ctr_target)
+        
+        return (
+            torch.cat(all_cls_targets),
+            torch.cat(all_reg_targets),
+            torch.cat(all_ctr_targets),
+        )
+
+
+class Trainer:
+    """
+    Time-limited training engine for NovaDet.
+    
+    Supports:
+        - Configurable time limits per run (default: 5 min)
+        - Automatic checkpoint save/resume
+        - Metric logging to JSON
+        - FCOS target assignment
+    
+    Args:
+        model: NovaDet model
+        train_config: Training configuration
+        device: Target device
+    """
+    
+    def __init__(
+        self,
+        model: NovaDet = None,
+        train_config: TrainConfig = None,
+        device: str = None,
+    ):
+        self.config = train_config or TrainConfig()
+        self.device = device or get_device()
+        
+        # Model
+        if model is None:
+            model = NovaDet(num_classes=ModelConfig().num_classes)
+        self.model = model.to(self.device)
+        
+        # Loss
+        self.criterion = CombinedDetectionLoss(
+            num_classes=ModelConfig().num_classes,
+            cls_weight=self.config.cls_weight,
+            reg_weight=self.config.reg_weight,
+            ctr_weight=self.config.ctr_weight,
+            focal_alpha=self.config.focal_alpha,
+            focal_gamma=self.config.focal_gamma,
+        )
+        
+        # Optimizer
+        self.optimizer = torch.optim.AdamW(
+            filter(lambda p: p.requires_grad, self.model.parameters()),
+            lr=self.config.learning_rate,
+            weight_decay=self.config.weight_decay,
+        )
+        
+        # Scheduler
+        self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            self.optimizer,
+            T_max=self.config.max_epochs,
+            eta_min=self.config.cosine_min_lr,
+        )
+        
+        # Target assigner
+        self.target_assigner = FCOSTargetAssigner(
+            strides=FPN_STRIDES,
+            object_sizes=self.config.object_sizes_of_interest,
+            num_classes=ModelConfig().num_classes,
+        )
+        
+        # State
+        self.epoch = 0
+        self.global_step = 0
+        self.best_map = 0.0
+        self.run_history = []
+    
+    def train_one_run(self, dataloader, time_limit: int = None) -> dict:
+        """
+        Train for one time-limited run.
+        
+        Args:
+            dataloader: Training DataLoader
+            time_limit: Time limit in seconds (default: from config)
+        
+        Returns:
+            Dict with run metrics
+        """
+        time_limit = time_limit or self.config.time_limit_seconds
+        self.model.train()
+        
+        start_time = time.time()
+        epoch_losses = []
+        batches_processed = 0
+        
+        print(f"\n{'='*60}")
+        print(f"Training Run | Time Limit: {time_limit}s | Epoch: {self.epoch}")
+        print(f"{'='*60}")
+        
+        while True:
+            for batch_idx, (images, targets) in enumerate(dataloader):
+                # Check time limit
+                elapsed = time.time() - start_time
+                if elapsed >= time_limit:
+                    print(f"\n⏱ Time limit reached ({elapsed:.1f}s)")
+                    break
+                
+                # Move to device
+                images = images.to(self.device)
+                
+                # Forward pass
+                predictions = self.model(images)
+                
+                # Compute targets and loss for each image in batch
+                total_batch_loss = torch.tensor(0.0, device=self.device, requires_grad=True)
+                batch_loss_dict = {'cls': 0, 'reg': 0, 'ctr': 0}
+                
+                for img_idx in range(images.shape[0]):
+                    gt_boxes = targets[img_idx]['boxes'].to(self.device)
+                    gt_labels = targets[img_idx]['labels'].to(self.device)
+                    
+                    # Get feature sizes for point generation
+                    feature_sizes = [
+                        (pred.shape[2], pred.shape[3])
+                        for pred in predictions['cls_logits']
+                    ]
+                    points_per_level = generate_points(feature_sizes, FPN_STRIDES, self.device)
+                    
+                    # Assign targets
+                    cls_targets, reg_targets, ctr_targets = self.target_assigner.assign(
+                        points_per_level, gt_boxes, gt_labels
+                    )
+                    
+                    # Flatten predictions for this image
+                    cls_logits = torch.cat([
+                        p[img_idx].permute(1, 2, 0).reshape(-1, p.shape[1])
+                        for p in predictions['cls_logits']
+                    ], dim=0)
+                    
+                    bbox_pred = torch.cat([
+                        p[img_idx].permute(1, 2, 0).reshape(-1, 4)
+                        for p in predictions['bbox_pred']
+                    ], dim=0)
+                    
+                    centerness = torch.cat([
+                        p[img_idx].permute(1, 2, 0).reshape(-1, 1)
+                        for p in predictions['centerness']
+                    ], dim=0)
+                    
+                    # Convert regression targets to box format for GIoU
+                    # Points + distances → boxes
+                    all_points = torch.cat(points_per_level, dim=0)
+                    pos_mask = cls_targets > 0
+                    
+                    if pos_mask.sum() > 0:
+                        # Decode predicted distances to boxes
+                        pred_boxes = torch.zeros_like(bbox_pred)
+                        pred_boxes[:, 0] = all_points[:, 0] - bbox_pred[:, 0]
+                        pred_boxes[:, 1] = all_points[:, 1] - bbox_pred[:, 1]
+                        pred_boxes[:, 2] = all_points[:, 0] + bbox_pred[:, 2]
+                        pred_boxes[:, 3] = all_points[:, 1] + bbox_pred[:, 3]
+                        
+                        target_boxes = torch.zeros_like(reg_targets)
+                        target_boxes[:, 0] = all_points[:, 0] - reg_targets[:, 0]
+                        target_boxes[:, 1] = all_points[:, 1] - reg_targets[:, 1]
+                        target_boxes[:, 2] = all_points[:, 0] + reg_targets[:, 2]
+                        target_boxes[:, 3] = all_points[:, 1] + reg_targets[:, 3]
+                    else:
+                        pred_boxes = bbox_pred
+                        target_boxes = reg_targets
+                    
+                    # Compute loss
+                    loss_dict = self.criterion(
+                        cls_logits, pred_boxes, centerness,
+                        cls_targets, target_boxes, ctr_targets,
+                    )
+                    
+                    total_batch_loss = total_batch_loss + loss_dict['total'] / images.shape[0]
+                    for k in batch_loss_dict:
+                        batch_loss_dict[k] += loss_dict[k].item() / images.shape[0]
+                
+                # Backward pass
+                self.optimizer.zero_grad()
+                total_batch_loss.backward()
+                
+                # Gradient clipping
+                torch.nn.utils.clip_grad_norm_(
+                    self.model.parameters(),
+                    self.config.gradient_clip_norm
+                )
+                
+                self.optimizer.step()
+                self.global_step += 1
+                batches_processed += 1
+                
+                loss_val = total_batch_loss.item()
+                epoch_losses.append(loss_val)
+                
+                # Log
+                if batches_processed % self.config.log_interval == 0:
+                    elapsed = time.time() - start_time
+                    avg_loss = sum(epoch_losses[-self.config.log_interval:]) / min(len(epoch_losses), self.config.log_interval)
+                    print(f"  [{elapsed:5.1f}s] batch {batches_processed:4d} | "
+                          f"loss: {loss_val:.4f} | avg: {avg_loss:.4f} | "
+                          f"cls: {batch_loss_dict['cls']:.4f} | "
+                          f"reg: {batch_loss_dict['reg']:.4f} | "
+                          f"ctr: {batch_loss_dict['ctr']:.4f}")
+            
+            # Check if time is up
+            if time.time() - start_time >= time_limit:
+                break
+            
+            self.epoch += 1
+            self.scheduler.step()
+        
+        # Run summary
+        elapsed = time.time() - start_time
+        avg_loss = sum(epoch_losses) / max(len(epoch_losses), 1)
+        
+        run_metrics = {
+            'run_id': len(self.run_history) + 1,
+            'epoch': self.epoch,
+            'global_step': self.global_step,
+            'batches': batches_processed,
+            'duration_seconds': elapsed,
+            'avg_loss': avg_loss,
+            'final_loss': epoch_losses[-1] if epoch_losses else 0,
+            'lr': self.optimizer.param_groups[0]['lr'],
+            'timestamp': time.strftime('%Y-%m-%d %H:%M:%S'),
+        }
+        
+        self.run_history.append(run_metrics)
+        
+        print(f"\n{'='*60}")
+        print(f"Run Complete | Batches: {batches_processed} | Avg Loss: {avg_loss:.4f}")
+        print(f"{'='*60}")
+        
+        return run_metrics
+    
+    def save_checkpoint(self, path: str = None, metrics: dict = None):
+        """Save training checkpoint."""
+        if path is None:
+            path = str(Path(self.config.checkpoint_dir) / "novadet_latest.pt")
+        
+        self.model.save_checkpoint(
+            path,
+            optimizer=self.optimizer,
+            epoch=self.epoch,
+            metrics=metrics,
+        )
+        print(f"💾 Checkpoint saved: {path}")
+    
+    def load_checkpoint(self, path: str):
+        """Resume from checkpoint."""
+        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
+        self.model.load_state_dict(checkpoint['model_state_dict'])
+        
+        if 'optimizer_state_dict' in checkpoint:
+            self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
+        
+        self.epoch = checkpoint.get('epoch', 0)
+        metrics = checkpoint.get('metrics', {})
+        self.best_map = metrics.get('mAP', 0.0)
+        
+        print(f"📂 Resumed from epoch {self.epoch}, best mAP: {self.best_map:.4f}")
+    
+    def save_run_history(self):
+        """Save run history to JSON for plotting."""
+        history_path = str(BENCHMARK_FILE)
+        
+        # Load existing history
+        existing = []
+        if Path(history_path).exists():
+            with open(history_path) as f:
+                existing = json.load(f)
+        
+        # Merge (avoid duplicates by run_id)
+        existing_ids = {r.get('run_id') for r in existing}
+        for run in self.run_history:
+            if run['run_id'] not in existing_ids:
+                existing.append(run)
+        
+        with open(history_path, 'w') as f:
+            json.dump(existing, f, indent=2)

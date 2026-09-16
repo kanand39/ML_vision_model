@@ -1,0 +1,121 @@
+"""Tests for loss functions."""
+
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import torch
+import pytest
+from novadet.losses import FocalLoss, GIoULoss, CombinedDetectionLoss
+
+
+class TestFocalLoss:
+    def test_basic_computation(self):
+        """Focal loss should produce a scalar."""
+        loss_fn = FocalLoss(reduction='sum')
+        pred = torch.randn(10, 5)
+        target = torch.randint(0, 5, (10,))
+        loss = loss_fn(pred, target)
+        assert loss.shape == ()
+        assert loss.item() >= 0
+    
+    def test_ignore_label(self):
+        """Samples with label -1 should be ignored."""
+        loss_fn = FocalLoss(reduction='sum')
+        pred = torch.randn(5, 3)
+        target = torch.tensor([0, 1, -1, 2, -1])
+        loss = loss_fn(pred, target)
+        assert loss.item() >= 0
+    
+    def test_all_ignored(self):
+        """All-ignored batch should return zero loss."""
+        loss_fn = FocalLoss(reduction='sum')
+        pred = torch.randn(3, 5)
+        target = torch.full((3,), -1, dtype=torch.long)
+        loss = loss_fn(pred, target)
+        assert loss.item() == 0.0
+    
+    def test_perfect_prediction_low_loss(self):
+        """Perfect predictions should have lower loss than random."""
+        loss_fn = FocalLoss(reduction='mean')
+        
+        # Perfect logits
+        target = torch.tensor([0, 1, 2])
+        perfect_pred = torch.zeros(3, 3)
+        perfect_pred[0, 0] = 10.0
+        perfect_pred[1, 1] = 10.0
+        perfect_pred[2, 2] = 10.0
+        
+        # Random logits
+        random_pred = torch.randn(3, 3)
+        
+        perfect_loss = loss_fn(perfect_pred, target)
+        random_loss = loss_fn(random_pred, target)
+        
+        assert perfect_loss < random_loss
+
+
+class TestGIoULoss:
+    def test_identical_boxes(self):
+        """Identical boxes should give IoU=1, loss=0."""
+        loss_fn = GIoULoss(reduction='mean')
+        boxes = torch.tensor([[10.0, 10.0, 50.0, 50.0]])
+        loss = loss_fn(boxes, boxes)
+        assert torch.isclose(loss, torch.tensor(0.0), atol=1e-5)
+    
+    def test_non_overlapping(self):
+        """Non-overlapping boxes should give loss > 1."""
+        loss_fn = GIoULoss(reduction='mean')
+        pred = torch.tensor([[0.0, 0.0, 10.0, 10.0]])
+        target = torch.tensor([[100.0, 100.0, 110.0, 110.0]])
+        loss = loss_fn(pred, target)
+        assert loss.item() > 1.0
+    
+    def test_loss_range(self):
+        """GIoU loss should be in [0, 2]."""
+        loss_fn = GIoULoss(reduction='none')
+        pred = torch.rand(100, 4) * 100
+        pred[:, 2] = pred[:, 0] + torch.abs(torch.randn(100)) * 50
+        pred[:, 3] = pred[:, 1] + torch.abs(torch.randn(100)) * 50
+        
+        target = torch.rand(100, 4) * 100
+        target[:, 2] = target[:, 0] + torch.abs(torch.randn(100)) * 50
+        target[:, 3] = target[:, 1] + torch.abs(torch.randn(100)) * 50
+        
+        loss = loss_fn(pred, target)
+        assert (loss >= -0.01).all()  # Small tolerance for float precision
+        assert (loss <= 2.01).all()
+    
+    def test_empty_input(self):
+        """Empty input should return zero loss."""
+        loss_fn = GIoULoss()
+        pred = torch.zeros(0, 4)
+        target = torch.zeros(0, 4)
+        loss = loss_fn(pred, target)
+        assert loss.item() == 0.0
+
+
+class TestCombinedDetectionLoss:
+    def test_output_keys(self):
+        """Combined loss should return all component losses."""
+        loss_fn = CombinedDetectionLoss(num_classes=20)
+        
+        N = 50
+        cls_logits = torch.randn(N, 20, requires_grad=True)
+        bbox_pred = torch.rand(N, 4) * 100
+        bbox_pred[:, 2:] = bbox_pred[:, :2] + 50
+        bbox_pred.requires_grad_(True)
+        centerness = torch.randn(N, 1, requires_grad=True)
+        # Ensure some positive samples (class > 0)
+        cls_targets = torch.randint(1, 21, (N,))  # All positive to ensure grad flow
+        bbox_targets = torch.rand(N, 4) * 100
+        bbox_targets[:, 2:] = bbox_targets[:, :2] + 50
+        ctr_targets = torch.rand(N)
+        
+        result = loss_fn(cls_logits, bbox_pred, centerness, cls_targets, bbox_targets, ctr_targets)
+        
+        assert 'total' in result
+        assert 'cls' in result
+        assert 'reg' in result
+        assert 'ctr' in result
+        assert result['total'].requires_grad

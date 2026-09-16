@@ -1,0 +1,245 @@
+"""
+NovaDet Loss Functions.
+
+Implements:
+- Focal Loss: handles class imbalance in dense detection
+- GIoU Loss: generalized intersection-over-union for box regression
+- Combined Detection Loss: weighted sum of all losses
+"""
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+class FocalLoss(nn.Module):
+    """
+    Focal Loss for dense object detection classification.
+    
+    Addresses class imbalance by down-weighting well-classified examples,
+    focusing training on hard negatives.
+    
+    FL(p_t) = -alpha_t * (1 - p_t)^gamma * log(p_t)
+    
+    Args:
+        alpha: Weighting factor for positive class (default: 0.25)
+        gamma: Focusing parameter (default: 2.0)
+        reduction: Loss reduction method ('mean', 'sum', 'none')
+    """
+    
+    def __init__(self, alpha: float = 0.25, gamma: float = 2.0, reduction: str = 'sum'):
+        super().__init__()
+        self.alpha = alpha
+        self.gamma = gamma
+        self.reduction = reduction
+    
+    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        """
+        Compute focal loss.
+        
+        Args:
+            pred: (N, num_classes) raw logits
+            target: (N,) integer class labels (0-indexed, -1 for ignore)
+        
+        Returns:
+            Scalar focal loss
+        """
+        num_classes = pred.shape[1]
+        
+        # Filter ignored samples
+        valid_mask = target >= 0
+        if valid_mask.sum() == 0:
+            return pred.sum() * 0.0
+        
+        pred = pred[valid_mask]
+        target = target[valid_mask]
+        
+        # Create one-hot encoding
+        target_one_hot = torch.zeros_like(pred)
+        target_one_hot.scatter_(1, target.unsqueeze(1), 1.0)
+        
+        # Compute focal loss
+        p = torch.sigmoid(pred)
+        ce_loss = F.binary_cross_entropy_with_logits(pred, target_one_hot, reduction='none')
+        
+        p_t = p * target_one_hot + (1 - p) * (1 - target_one_hot)
+        alpha_t = self.alpha * target_one_hot + (1 - self.alpha) * (1 - target_one_hot)
+        focal_weight = alpha_t * (1 - p_t) ** self.gamma
+        
+        loss = focal_weight * ce_loss
+        
+        if self.reduction == 'mean':
+            return loss.mean()
+        elif self.reduction == 'sum':
+            return loss.sum()
+        return loss
+
+
+class GIoULoss(nn.Module):
+    """
+    Generalized Intersection over Union Loss for bounding box regression.
+    
+    GIoU = IoU - |C \\ (A ∪ B)| / |C|
+    Loss = 1 - GIoU
+    
+    Provides better gradient signal than L1/L2, especially for non-overlapping boxes.
+    
+    Args:
+        reduction: Loss reduction method ('mean', 'sum', 'none')
+    """
+    
+    def __init__(self, reduction: str = 'mean'):
+        super().__init__()
+        self.reduction = reduction
+    
+    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        """
+        Compute GIoU loss.
+        
+        Args:
+            pred: (N, 4) predicted boxes [x1, y1, x2, y2]
+            target: (N, 4) target boxes [x1, y1, x2, y2]
+        
+        Returns:
+            Scalar GIoU loss
+        """
+        if pred.shape[0] == 0:
+            return pred.sum() * 0.0
+        
+        # Compute areas
+        pred_area = (pred[:, 2] - pred[:, 0]).clamp(min=0) * (pred[:, 3] - pred[:, 1]).clamp(min=0)
+        target_area = (target[:, 2] - target[:, 0]) * (target[:, 3] - target[:, 1])
+        
+        # Intersection
+        inter_x1 = torch.max(pred[:, 0], target[:, 0])
+        inter_y1 = torch.max(pred[:, 1], target[:, 1])
+        inter_x2 = torch.min(pred[:, 2], target[:, 2])
+        inter_y2 = torch.min(pred[:, 3], target[:, 3])
+        
+        inter_area = (inter_x2 - inter_x1).clamp(min=0) * (inter_y2 - inter_y1).clamp(min=0)
+        
+        # Union
+        union_area = pred_area + target_area - inter_area + 1e-7
+        
+        # IoU
+        iou = inter_area / union_area
+        
+        # Enclosing box
+        enclose_x1 = torch.min(pred[:, 0], target[:, 0])
+        enclose_y1 = torch.min(pred[:, 1], target[:, 1])
+        enclose_x2 = torch.max(pred[:, 2], target[:, 2])
+        enclose_y2 = torch.max(pred[:, 3], target[:, 3])
+        
+        enclose_area = (enclose_x2 - enclose_x1).clamp(min=0) * (enclose_y2 - enclose_y1).clamp(min=0) + 1e-7
+        
+        # GIoU
+        giou = iou - (enclose_area - union_area) / enclose_area
+        loss = 1 - giou
+        
+        if self.reduction == 'mean':
+            return loss.mean()
+        elif self.reduction == 'sum':
+            return loss.sum()
+        return loss
+
+
+class CombinedDetectionLoss(nn.Module):
+    """
+    Combined loss for object detection: classification + regression + centerness.
+    
+    Total Loss = λ_cls * FocalLoss + λ_reg * GIoULoss + λ_ctr * CenternessLoss
+    
+    Args:
+        num_classes: Number of object classes
+        cls_weight: Weight for classification loss (default: 1.0)
+        reg_weight: Weight for regression loss (default: 1.0)
+        ctr_weight: Weight for centerness loss (default: 1.0)
+        focal_alpha: Focal loss alpha (default: 0.25)
+        focal_gamma: Focal loss gamma (default: 2.0)
+    """
+    
+    def __init__(
+        self,
+        num_classes: int = 20,
+        cls_weight: float = 1.0,
+        reg_weight: float = 1.0,
+        ctr_weight: float = 1.0,
+        focal_alpha: float = 0.25,
+        focal_gamma: float = 2.0,
+    ):
+        super().__init__()
+        
+        self.num_classes = num_classes
+        self.cls_weight = cls_weight
+        self.reg_weight = reg_weight
+        self.ctr_weight = ctr_weight
+        
+        self.focal_loss = FocalLoss(alpha=focal_alpha, gamma=focal_gamma, reduction='sum')
+        self.giou_loss = GIoULoss(reduction='sum')
+        self.centerness_loss = nn.BCEWithLogitsLoss(reduction='sum')
+    
+    def forward(
+        self,
+        cls_logits: torch.Tensor,
+        bbox_pred: torch.Tensor,
+        centerness: torch.Tensor,
+        cls_targets: torch.Tensor,
+        bbox_targets: torch.Tensor,
+        centerness_targets: torch.Tensor,
+    ) -> dict[str, torch.Tensor]:
+        """
+        Compute combined detection loss.
+        
+        Args:
+            cls_logits: (N, num_classes) classification logits
+            bbox_pred: (N, 4) predicted boxes [x1, y1, x2, y2]
+            centerness: (N, 1) centerness logits
+            cls_targets: (N,) class labels (-1 for ignore, 0 for background)
+            bbox_targets: (N, 4) target boxes
+            centerness_targets: (N,) centerness targets [0, 1]
+        
+        Returns:
+            Dict with 'total', 'cls', 'reg', 'ctr' losses
+        """
+        # Positive samples mask (class > 0 means foreground)
+        pos_mask = cls_targets > 0
+        num_pos = max(pos_mask.sum().item(), 1)
+        
+        # Classification loss (on all valid samples)
+        valid_mask = cls_targets >= 0
+        if valid_mask.sum() > 0:
+            # For FCOS, class 0 is background — shift targets to 0-indexed for foreground
+            cls_targets_shifted = cls_targets.clone()
+            cls_targets_shifted[cls_targets == 0] = -1  # Mark background as ignore for focal
+            cls_targets_shifted[pos_mask] = cls_targets[pos_mask] - 1  # 1-indexed to 0-indexed
+            cls_loss = self.focal_loss(cls_logits[valid_mask], cls_targets_shifted[valid_mask]) / num_pos
+        else:
+            cls_loss = cls_logits.sum() * 0.0
+        
+        # Regression loss (only on positive samples)
+        if pos_mask.sum() > 0:
+            reg_loss = self.giou_loss(bbox_pred[pos_mask], bbox_targets[pos_mask]) / num_pos
+        else:
+            reg_loss = bbox_pred.sum() * 0.0
+        
+        # Centerness loss (only on positive samples)
+        if pos_mask.sum() > 0:
+            ctr_loss = self.centerness_loss(
+                centerness[pos_mask].squeeze(-1),
+                centerness_targets[pos_mask]
+            ) / num_pos
+        else:
+            ctr_loss = centerness.sum() * 0.0
+        
+        total_loss = (
+            self.cls_weight * cls_loss +
+            self.reg_weight * reg_loss +
+            self.ctr_weight * ctr_loss
+        )
+        
+        return {
+            'total': total_loss,
+            'cls': cls_loss.detach(),
+            'reg': reg_loss.detach(),
+            'ctr': ctr_loss.detach(),
+        }
