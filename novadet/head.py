@@ -1,0 +1,149 @@
+"""
+NovaDet Detection Head - FCOS-style anchor-free detection head.
+
+Produces per-pixel predictions at each FPN level:
+- Classification scores for each class
+- Bounding box regression (l, t, r, b distances from pixel to box edges)
+- Centerness scores (suppresses low-quality detections at edges)
+"""
+
+import torch
+import torch.nn as nn
+import math
+
+
+class FCOSHead(nn.Module):
+    """
+    Anchor-free detection head inspired by FCOS.
+    
+    Architecture per FPN level:
+        Shared conv tower (4 × 3×3 conv + GroupNorm + ReLU)
+        ├── Classification branch → (B, num_classes, H, W)
+        ├── Regression branch    → (B, 4, H, W)  [l, t, r, b]
+        └── Centerness branch    → (B, 1, H, W)
+    
+    Args:
+        in_channels: Number of input channels from FPN (default: 256)
+        num_classes: Number of object classes (default: 20 for VOC)
+        num_convs: Number of convolutions in shared tower (default: 4)
+        num_levels: Number of FPN levels (default: 5)
+    """
+    
+    def __init__(
+        self,
+        in_channels: int = 256,
+        num_classes: int = 20,
+        num_convs: int = 4,
+        num_levels: int = 5,
+    ):
+        super().__init__()
+        
+        self.num_classes = num_classes
+        self.num_levels = num_levels
+        
+        # Classification conv tower
+        cls_tower = []
+        for i in range(num_convs):
+            cls_tower.append(
+                nn.Conv2d(in_channels, in_channels, kernel_size=3, padding=1, bias=False)
+            )
+            cls_tower.append(nn.GroupNorm(32, in_channels))
+            cls_tower.append(nn.ReLU(inplace=True))
+        self.cls_tower = nn.Sequential(*cls_tower)
+        
+        # Regression conv tower (separate from cls for better gradient flow)
+        reg_tower = []
+        for i in range(num_convs):
+            reg_tower.append(
+                nn.Conv2d(in_channels, in_channels, kernel_size=3, padding=1, bias=False)
+            )
+            reg_tower.append(nn.GroupNorm(32, in_channels))
+            reg_tower.append(nn.ReLU(inplace=True))
+        self.reg_tower = nn.Sequential(*reg_tower)
+        
+        # Prediction heads
+        self.cls_logits = nn.Conv2d(in_channels, num_classes, kernel_size=3, padding=1)
+        self.bbox_pred = nn.Conv2d(in_channels, 4, kernel_size=3, padding=1)
+        self.centerness = nn.Conv2d(in_channels, 1, kernel_size=3, padding=1)
+        
+        # Learnable scale for bbox regression at each FPN level
+        self.scales = nn.ModuleList([
+            ScaleLayer(init_value=1.0) for _ in range(num_levels)
+        ])
+        
+        self._init_weights()
+    
+    def _init_weights(self):
+        """Initialize weights with proper priors."""
+        for modules in [self.cls_tower, self.reg_tower]:
+            for module in modules.modules():
+                if isinstance(module, nn.Conv2d):
+                    nn.init.normal_(module.weight, std=0.01)
+                    if module.bias is not None:
+                        nn.init.zeros_(module.bias)
+        
+        # Classification bias initialization (focal loss prior)
+        prior_prob = 0.01
+        bias_value = -math.log((1 - prior_prob) / prior_prob)
+        nn.init.constant_(self.cls_logits.bias, bias_value)
+        nn.init.normal_(self.cls_logits.weight, std=0.01)
+        
+        # Regression and centerness
+        nn.init.normal_(self.bbox_pred.weight, std=0.01)
+        nn.init.zeros_(self.bbox_pred.bias)
+        nn.init.normal_(self.centerness.weight, std=0.01)
+        nn.init.zeros_(self.centerness.bias)
+    
+    def forward(self, features: list[torch.Tensor]) -> dict[str, list[torch.Tensor]]:
+        """
+        Forward pass producing predictions at each FPN level.
+        
+        Args:
+            features: List of (B, C, Hi, Wi) tensors from FPN [P3, P4, P5, P6, P7]
+            
+        Returns:
+            Dict with keys:
+                'cls_logits': List of (B, num_classes, Hi, Wi) per level
+                'bbox_pred':  List of (B, 4, Hi, Wi) per level
+                'centerness': List of (B, 1, Hi, Wi) per level
+        """
+        cls_logits = []
+        bbox_preds = []
+        centerness_preds = []
+        
+        for level_idx, feature in enumerate(features):
+            # Shared towers
+            cls_feat = self.cls_tower(feature)
+            reg_feat = self.reg_tower(feature)
+            
+            # Predictions
+            cls_logits.append(self.cls_logits(cls_feat))
+            
+            # Box regression with per-level scaling
+            bbox_reg = self.scales[level_idx](self.bbox_pred(reg_feat))
+            # Ensure positive distances using ReLU (FCOS uses exp, but ReLU is more stable)
+            bbox_preds.append(torch.relu(bbox_reg))
+            
+            centerness_preds.append(self.centerness(cls_feat))
+        
+        return {
+            'cls_logits': cls_logits,
+            'bbox_pred': bbox_preds,
+            'centerness': centerness_preds,
+        }
+
+
+class ScaleLayer(nn.Module):
+    """
+    Learnable scalar multiplier for per-level bbox regression scaling.
+    
+    Args:
+        init_value: Initial scale value (default: 1.0)
+    """
+    
+    def __init__(self, init_value: float = 1.0):
+        super().__init__()
+        self.scale = nn.Parameter(torch.tensor(init_value, dtype=torch.float32))
+    
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x * self.scale
