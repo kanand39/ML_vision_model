@@ -40,11 +40,13 @@ class NovaDet(nn.Module):
         pretrained_backbone: bool = True,
         fpn_channels: int = 256,
         freeze_backbone_stages: int = 1,
+        use_deformable: bool = False,
     ):
         super().__init__()
         
         self.num_classes = num_classes
         self.strides = FPN_STRIDES
+        self.use_deformable = use_deformable
         
         # Backbone: ResNet-50
         self.backbone = ResNetBackbone(
@@ -75,6 +77,7 @@ class NovaDet(nn.Module):
             num_classes=num_classes,
             num_convs=4,
             num_levels=num_levels,
+            use_deformable=use_deformable,
         )
     
     def forward(self, images: torch.Tensor) -> dict[str, list[torch.Tensor]]:
@@ -195,3 +198,82 @@ class NovaDet(nn.Module):
         traced.save(path)
         print(f"Exported TorchScript model to {path}")
         return path
+    
+    def load_coco_pretrained_weights(self):
+        """
+        Transfer pre-trained detection weights from torchvision FCOS ResNet-50 FPN.
+        
+        Loads:
+        - ResNet-50 backbone detection weights
+        - FPN multi-scale feature pyramid weights
+        - Regression and centerness heads
+        - 20 VOC class logits mapped from matching COCO classes
+        """
+        import torchvision.models.detection as detection
+        from config import VOC_CLASSES
+        
+        print("Loading torchvision COCO-pretrained FCOS ResNet-50 weights...")
+        coco_fcos = detection.fcos_resnet50_fpn(weights=detection.FCOS_ResNet50_FPN_Weights.DEFAULT)
+        coco_state = coco_fcos.state_dict()
+        coco_cats = detection.FCOS_ResNet50_FPN_Weights.DEFAULT.meta['categories']
+        
+        voc_to_coco = {
+            'aeroplane': 'airplane', 'bicycle': 'bicycle', 'bird': 'bird', 'boat': 'boat',
+            'bottle': 'bottle', 'bus': 'bus', 'car': 'car', 'cat': 'cat',
+            'chair': 'chair', 'cow': 'cow', 'diningtable': 'dining table', 'dog': 'dog',
+            'horse': 'horse', 'motorbike': 'motorcycle', 'person': 'person',
+            'pottedplant': 'potted plant', 'sheep': 'sheep', 'sofa': 'couch',
+            'train': 'train', 'tvmonitor': 'tv',
+        }
+        coco_indices = [coco_cats.index(voc_to_coco[cls]) for cls in VOC_CLASSES]
+        
+        mstate = self.state_dict()
+        loaded = 0
+        
+        for mk in list(mstate.keys()):
+            fk = None
+            if mk.startswith('backbone.stem.0.'):
+                fk = mk.replace('backbone.stem.0.', 'backbone.body.conv1.')
+            elif mk.startswith('backbone.stem.1.'):
+                fk = mk.replace('backbone.stem.1.', 'backbone.body.bn1.')
+            elif mk.startswith('backbone.layer'):
+                fk = mk.replace('backbone.', 'backbone.body.')
+            elif mk == 'fpn.lateral_convs.0.weight': fk = 'backbone.fpn.inner_blocks.0.0.weight'
+            elif mk == 'fpn.lateral_convs.0.bias': fk = 'backbone.fpn.inner_blocks.0.0.bias'
+            elif mk == 'fpn.lateral_convs.1.weight': fk = 'backbone.fpn.inner_blocks.1.0.weight'
+            elif mk == 'fpn.lateral_convs.1.bias': fk = 'backbone.fpn.inner_blocks.1.0.bias'
+            elif mk == 'fpn.lateral_convs.2.weight': fk = 'backbone.fpn.inner_blocks.2.0.weight'
+            elif mk == 'fpn.lateral_convs.2.bias': fk = 'backbone.fpn.inner_blocks.2.0.bias'
+            elif mk == 'fpn.output_convs.0.weight': fk = 'backbone.fpn.layer_blocks.0.0.weight'
+            elif mk == 'fpn.output_convs.0.bias': fk = 'backbone.fpn.layer_blocks.0.0.bias'
+            elif mk == 'fpn.output_convs.1.weight': fk = 'backbone.fpn.layer_blocks.1.0.weight'
+            elif mk == 'fpn.output_convs.1.bias': fk = 'backbone.fpn.layer_blocks.1.0.bias'
+            elif mk == 'fpn.output_convs.2.weight': fk = 'backbone.fpn.layer_blocks.2.0.weight'
+            elif mk == 'fpn.output_convs.2.bias': fk = 'backbone.fpn.layer_blocks.2.0.bias'
+            elif mk == 'fpn.extra_convs.1.weight': fk = 'backbone.fpn.extra_blocks.p7.weight'
+            elif mk == 'fpn.extra_convs.1.bias': fk = 'backbone.fpn.extra_blocks.p7.bias'
+            elif mk.startswith('head.cls_tower.'):
+                fk = mk.replace('head.cls_tower.', 'head.classification_head.conv.')
+            elif mk.startswith('head.reg_tower.'):
+                fk = mk.replace('head.reg_tower.', 'head.regression_head.conv.')
+            elif mk == 'head.bbox_pred.weight': fk = 'head.regression_head.bbox_reg.weight'
+            elif mk == 'head.bbox_pred.bias': fk = 'head.regression_head.bbox_reg.bias'
+            elif mk == 'head.centerness.weight': fk = 'head.regression_head.bbox_ctrness.weight'
+            elif mk == 'head.centerness.bias': fk = 'head.regression_head.bbox_ctrness.bias'
+            elif mk == 'head.cls_logits.weight':
+                if not self.use_deformable:
+                    mstate[mk] = coco_state['head.classification_head.cls_logits.weight'][coco_indices].clone()
+                    loaded += 1
+                continue
+            elif mk == 'head.cls_logits.bias':
+                if not self.use_deformable:
+                    mstate[mk] = coco_state['head.classification_head.cls_logits.bias'][coco_indices].clone()
+                    loaded += 1
+                continue
+
+            if fk and fk in coco_state and mstate[mk].shape == coco_state[fk].shape:
+                mstate[mk] = coco_state[fk].clone()
+                loaded += 1
+
+        self.load_state_dict(mstate)
+        print(f" Transferred {loaded}/{len(mstate)} tensors from COCO detection checkpoint into NovaDet.")

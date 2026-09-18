@@ -72,6 +72,7 @@ class TrainConfig:
     ctr_weight: float = 1.0
     focal_alpha: float = 0.25
     focal_gamma: float = 2.0
+    reg_loss_type: str = 'ciou'
     
     # Training control
     time_limit_seconds: int = 300  # 5 minutes default

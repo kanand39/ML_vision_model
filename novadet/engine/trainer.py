@@ -173,6 +173,7 @@ class Trainer:
             ctr_weight=self.config.ctr_weight,
             focal_alpha=self.config.focal_alpha,
             focal_gamma=self.config.focal_gamma,
+            reg_loss_type=getattr(self.config, 'reg_loss_type', 'ciou'),
         )
         
         # Optimizer

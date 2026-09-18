@@ -8,7 +8,7 @@ with custom collate function for variable-size targets.
 import torch
 from torch.utils.data import DataLoader
 
-from .voc_dataset import VOCDataset
+from .voc_dataset import VOCDataset, MosaicDataset
 from .transforms import get_train_transform, get_val_transform
 
 
@@ -42,6 +42,8 @@ def create_train_dataloader(
     batch_size: int = 4,
     num_workers: int = 2,
     data_dir: str = None,
+    use_mosaic: bool = False,
+    mosaic_prob: float = 0.5,
 ) -> DataLoader:
     """
     Create training DataLoader.
@@ -51,6 +53,8 @@ def create_train_dataloader(
         batch_size: Batch size
         num_workers: Number of data loading workers
         data_dir: Override data directory
+        use_mosaic: Whether to use YOLO-style 4-image Mosaic augmentation
+        mosaic_prob: Probability of applying Mosaic (default: 0.5)
     """
     transform = get_train_transform(image_size)
     
@@ -64,6 +68,13 @@ def create_train_dataloader(
         **kwargs,
     )
     
+    if use_mosaic:
+        dataset = MosaicDataset(
+            dataset=dataset,
+            image_size=image_size,
+            mosaic_prob=mosaic_prob,
+        )
+    
     return DataLoader(
         dataset,
         batch_size=batch_size,
@@ -71,7 +82,7 @@ def create_train_dataloader(
         num_workers=num_workers,
         collate_fn=detection_collate,
         drop_last=True,
-        pin_memory=False,  # MPS doesn't benefit from pin_memory
+        pin_memory=False,
         persistent_workers=num_workers > 0,
     )
 

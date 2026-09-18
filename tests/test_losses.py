@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import torch
 import pytest
-from novadet.losses import FocalLoss, GIoULoss, CombinedDetectionLoss
+from novadet.losses import FocalLoss, GIoULoss, CIoULoss, CombinedDetectionLoss
 
 
 class TestFocalLoss:
@@ -93,6 +93,37 @@ class TestGIoULoss:
         target = torch.zeros(0, 4)
         loss = loss_fn(pred, target)
         assert loss.item() == 0.0
+
+
+class TestCIoULoss:
+    def test_identical_boxes(self):
+        """Identical boxes should give IoU=1, penalty=0, loss=0."""
+        loss_fn = CIoULoss()
+        boxes = torch.tensor([[10.0, 10.0, 50.0, 50.0], [20.0, 30.0, 80.0, 90.0]])
+        loss = loss_fn(boxes, boxes)
+        assert torch.allclose(loss, torch.tensor(0.0), atol=1e-4)
+
+    def test_non_overlapping_penalty(self):
+        """Non-overlapping boxes should have higher loss than overlapping."""
+        loss_fn = CIoULoss()
+        target = torch.tensor([[10.0, 10.0, 50.0, 50.0]])
+        overlapping = torch.tensor([[20.0, 20.0, 60.0, 60.0]])
+        far_away = torch.tensor([[100.0, 100.0, 150.0, 150.0]])
+        
+        loss_overlap = loss_fn(overlapping, target)
+        loss_far = loss_fn(far_away, target)
+        assert loss_far > loss_overlap
+
+    def test_gradients_flow(self):
+        """Loss should provide valid non-zero gradients."""
+        loss_fn = CIoULoss()
+        pred = torch.tensor([[10.0, 10.0, 50.0, 50.0]], requires_grad=True)
+        target = torch.tensor([[15.0, 15.0, 60.0, 60.0]])
+        loss = loss_fn(pred, target)
+        loss.backward()
+        assert pred.grad is not None
+        assert not torch.isnan(pred.grad).any()
+        assert (pred.grad != 0).any()
 
 
 class TestCombinedDetectionLoss:

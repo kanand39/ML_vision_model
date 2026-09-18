@@ -74,6 +74,11 @@ def run_experiment(
     time_limit: int = 300,
     eval_batches: int = 50,
     resume_from_best: bool = True,
+    use_coco_pretrained: bool = False,
+    use_deformable: bool = False,
+    use_mosaic: bool = False,
+    lr: float = None,
+    batch_size: int = None,
     model_config_kwargs: dict = None,
     train_config_kwargs: dict = None,
     auto_commit: bool = True,
@@ -86,6 +91,11 @@ def run_experiment(
         time_limit: Training duration in seconds (default: 300s / 5 min)
         eval_batches: Validation batches for mAP evaluation
         resume_from_best: If True, resumes from checkpoints/novadet_best.pt if available
+        use_coco_pretrained: Load COCO-pretrained weights if starting fresh
+        use_deformable: Use deformable convs in detection head
+        use_mosaic: Use 4-image Mosaic augmentation
+        lr: Override learning rate
+        batch_size: Override batch size
         model_config_kwargs: Optional kwargs for NovaDet model
         train_config_kwargs: Optional kwargs for TrainConfig
         auto_commit: If True, commits on KEEP
@@ -94,22 +104,34 @@ def run_experiment(
     print(f"\n{'='*70}")
     print(f"AUTORESEARCH EXPERIMENT: {description}")
     print(f"Time Budget: {time_limit}s | Device: {device} | Eval batches: {eval_batches}")
+    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | Mosaic: {use_mosaic}")
     print(f"{'='*70}\n")
     
     train_kwargs = train_config_kwargs or {}
+    if lr is not None:
+        train_kwargs['learning_rate'] = lr
+    if batch_size is not None:
+        train_kwargs['batch_size'] = batch_size
     train_cfg = TrainConfig(time_limit_seconds=time_limit, **train_kwargs)
     
     # Initialize model
     model_kwargs = model_config_kwargs or {}
+    model_kwargs['use_deformable'] = use_deformable
     model = NovaDet(num_classes=20, **model_kwargs)
     
     best_ckpt_path = CHECKPOINT_DIR / "novadet_best.pt"
+    loaded_from_ckpt = False
     if resume_from_best and best_ckpt_path.exists():
         try:
             print(f"Resuming weights from best checkpoint: {best_ckpt_path}")
             model, _ = NovaDet.load_checkpoint(str(best_ckpt_path), num_classes=20, device=device)
+            loaded_from_ckpt = True
         except Exception as e:
             print(f"Could not load best checkpoint ({e}), starting fresh.")
+            
+    if not loaded_from_ckpt and use_coco_pretrained:
+        print("🌟 Transferring COCO detection pre-trained weights into NovaDet...")
+        model.load_coco_pretrained_weights()
     
     model = model.to(device)
     
@@ -119,6 +141,7 @@ def run_experiment(
         image_size=train_cfg.image_size,
         batch_size=train_cfg.batch_size,
         num_workers=2,
+        use_mosaic=use_mosaic,
     )
     val_loader = create_val_dataloader(
         image_size=train_cfg.image_size,
@@ -215,6 +238,11 @@ if __name__ == '__main__':
     parser.add_argument("--time-limit", type=int, default=300, help="Training time in seconds")
     parser.add_argument("--eval-batches", type=int, default=50, help="Number of validation batches to evaluate")
     parser.add_argument("--fresh", action="store_true", help="Do not resume from previous best checkpoint")
+    parser.add_argument("--coco", action="store_true", help="Initialize from COCO pre-trained detection weights")
+    parser.add_argument("--deformable", action="store_true", help="Use deformable convs in detection head")
+    parser.add_argument("--mosaic", action="store_true", help="Use Mosaic 4-image data augmentation")
+    parser.add_argument("--lr", type=float, default=None, help="Override learning rate")
+    parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
     args = parser.parse_args()
     
     run_experiment(
@@ -222,4 +250,9 @@ if __name__ == '__main__':
         time_limit=args.time_limit,
         eval_batches=args.eval_batches,
         resume_from_best=not args.fresh,
+        use_coco_pretrained=args.coco,
+        use_deformable=args.deformable,
+        use_mosaic=args.mosaic,
+        lr=args.lr,
+        batch_size=args.batch_size,
     )

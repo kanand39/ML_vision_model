@@ -49,6 +49,22 @@ class TestFCOSHead:
         assert (outputs['bbox_pred'][0] >= 0).all()
 
 
+    def test_deformable_head(self):
+        """Head with deformable convolutions should produce correct output shapes and gradients."""
+        head = FCOSHead(in_channels=256, num_classes=20, num_levels=2, use_deformable=True)
+        features = [torch.randn(2, 256, 16, 16), torch.randn(2, 256, 8, 8)]
+        outputs = head(features)
+        assert len(outputs['cls_logits']) == 2
+        assert outputs['cls_logits'][0].shape == (2, 20, 16, 16)
+        
+        # Test gradient flow through deformable layers
+        loss = outputs['cls_logits'][0].sum() + outputs['bbox_pred'][0].sum()
+        loss.backward()
+        for p in head.parameters():
+            if p.requires_grad and p.grad is not None:
+                assert not torch.isnan(p.grad).any()
+
+
 class TestScaleLayer:
     def test_scale_layer(self):
         """ScaleLayer should multiply by learnable scalar."""

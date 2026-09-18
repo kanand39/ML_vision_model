@@ -9,7 +9,32 @@ Produces per-pixel predictions at each FPN level:
 
 import torch
 import torch.nn as nn
+from torchvision.ops import DeformConv2d
 import math
+
+
+class DeformableConvBlock(nn.Module):
+    """
+    Modulated Deformable Convolution (DCNv2) block.
+    
+    Dynamically predicts offsets and modulation masks to adapt
+    the receptive field to irregular and varied-scale object shapes.
+    """
+    def __init__(self, in_channels: int, out_channels: int):
+        super().__init__()
+        # 3x3 kernel: 18 offset channels (2*3*3) + 9 mask channels (1*3*3) = 27
+        self.offset_conv = nn.Conv2d(in_channels, 27, kernel_size=3, padding=1)
+        nn.init.zeros_(self.offset_conv.weight)
+        nn.init.zeros_(self.offset_conv.bias)
+        self.dcn = DeformConv2d(in_channels, out_channels, kernel_size=3, padding=1)
+        self.norm = nn.GroupNorm(32, out_channels)
+        self.act = nn.ReLU(inplace=True)
+        
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = self.offset_conv(x)
+        offset = out[:, :18, :, :]
+        mask = torch.sigmoid(out[:, 18:, :, :])
+        return self.act(self.norm(self.dcn(x, offset, mask)))
 
 
 class FCOSHead(nn.Module):
@@ -36,9 +61,11 @@ class FCOSHead(nn.Module):
         num_convs: int = 4,
         num_levels: int = 5,
         strides: tuple = (8, 16, 32, 64, 128),
+        use_deformable: bool = False,
     ):
         super().__init__()
         self.strides = strides
+        self.use_deformable = use_deformable
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -46,21 +73,27 @@ class FCOSHead(nn.Module):
         # Classification conv tower
         cls_tower = []
         for i in range(num_convs):
-            cls_tower.append(
-                nn.Conv2d(in_channels, in_channels, kernel_size=3, padding=1, bias=False)
-            )
-            cls_tower.append(nn.GroupNorm(32, in_channels))
-            cls_tower.append(nn.ReLU(inplace=True))
+            if use_deformable and i == num_convs - 1:
+                cls_tower.append(DeformableConvBlock(in_channels, in_channels))
+            else:
+                cls_tower.append(
+                    nn.Conv2d(in_channels, in_channels, kernel_size=3, padding=1, bias=False)
+                )
+                cls_tower.append(nn.GroupNorm(32, in_channels))
+                cls_tower.append(nn.ReLU(inplace=True))
         self.cls_tower = nn.Sequential(*cls_tower)
         
         # Regression conv tower (separate from cls for better gradient flow)
         reg_tower = []
         for i in range(num_convs):
-            reg_tower.append(
-                nn.Conv2d(in_channels, in_channels, kernel_size=3, padding=1, bias=False)
-            )
-            reg_tower.append(nn.GroupNorm(32, in_channels))
-            reg_tower.append(nn.ReLU(inplace=True))
+            if use_deformable and i == num_convs - 1:
+                reg_tower.append(DeformableConvBlock(in_channels, in_channels))
+            else:
+                reg_tower.append(
+                    nn.Conv2d(in_channels, in_channels, kernel_size=3, padding=1, bias=False)
+                )
+                reg_tower.append(nn.GroupNorm(32, in_channels))
+                reg_tower.append(nn.ReLU(inplace=True))
         self.reg_tower = nn.Sequential(*reg_tower)
         
         # Prediction heads

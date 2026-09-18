@@ -126,8 +126,122 @@ class VOCDataset(Dataset):
         
         return {'boxes': boxes, 'labels': labels}
     
+    def get_raw(self, idx: int) -> tuple[Image.Image, dict]:
+        """Get raw un-transformed PIL image and targets."""
+        image, annotation = self.voc[idx]
+        target = self._parse_annotation(annotation)
+        target['image_id'] = idx
+        return image, target
+    
     def get_class_name(self, label_idx: int) -> str:
         """Get class name from 1-indexed label."""
         if 1 <= label_idx <= len(VOC_CLASSES):
             return VOC_CLASSES[label_idx - 1]
         return "unknown"
+
+
+class MosaicDataset(Dataset):
+    """
+    Mosaic data augmentation dataset wrapper (YOLO-style 4-image canvas).
+    
+    Combines 4 training images into one at random positions and scales,
+    significantly boosting multi-object context and scale invariance.
+    """
+    
+    def __init__(
+        self,
+        dataset: VOCDataset,
+        image_size: int = 512,
+        mosaic_prob: float = 0.5,
+        base_transform = None,
+    ):
+        self.dataset = dataset
+        self.image_size = image_size
+        self.mosaic_prob = mosaic_prob
+        self.base_transform = base_transform
+    
+    def __len__(self) -> int:
+        return len(self.dataset)
+    
+    def __getitem__(self, idx: int) -> tuple:
+        import random
+        import torchvision.transforms.functional as TF
+        from .transforms import IMAGENET_MEAN, IMAGENET_STD
+        
+        # Determine whether to apply mosaic
+        if random.random() > self.mosaic_prob:
+            return self.dataset[idx]
+        
+        # 4 images: base image + 3 random indices
+        indices = [idx] + [random.randint(0, len(self.dataset) - 1) for _ in range(3)]
+        
+        # Random center point
+        xc = int(random.uniform(0.3 * self.image_size, 0.7 * self.image_size))
+        yc = int(random.uniform(0.3 * self.image_size, 0.7 * self.image_size))
+        
+        canvas = Image.new('RGB', (self.image_size, self.image_size), (114, 114, 114))
+        all_boxes = []
+        all_labels = []
+        
+        quadrants = [
+            (0, 0, xc, yc),
+            (xc, 0, self.image_size, yc),
+            (0, yc, xc, self.image_size),
+            (xc, yc, self.image_size, self.image_size),
+        ]
+        
+        for i, q_idx in enumerate(indices):
+            raw_img, raw_target = self.dataset.get_raw(q_idx)
+            qw = quadrants[i][2] - quadrants[i][0]
+            qh = quadrants[i][3] - quadrants[i][1]
+            if qw <= 0 or qh <= 0:
+                continue
+            
+            # Resize image to quadrant
+            orig_w, orig_h = raw_img.size
+            resized_img = raw_img.resize((qw, qh), Image.BILINEAR)
+            canvas.paste(resized_img, (quadrants[i][0], quadrants[i][1]))
+            
+            # Scale and translate bounding boxes
+            boxes = raw_target['boxes'].clone()
+            labels = raw_target['labels'].clone()
+            
+            if boxes.shape[0] > 0:
+                sx = qw / max(orig_w, 1)
+                sy = qh / max(orig_h, 1)
+                
+                boxes[:, 0] = boxes[:, 0] * sx + quadrants[i][0]
+                boxes[:, 1] = boxes[:, 1] * sy + quadrants[i][1]
+                boxes[:, 2] = boxes[:, 2] * sx + quadrants[i][0]
+                boxes[:, 3] = boxes[:, 3] * sy + quadrants[i][1]
+                
+                # Clip to canvas
+                boxes[:, 0].clamp_(min=0, max=self.image_size)
+                boxes[:, 1].clamp_(min=0, max=self.image_size)
+                boxes[:, 2].clamp_(min=0, max=self.image_size)
+                boxes[:, 3].clamp_(min=0, max=self.image_size)
+                
+                # Filter boxes with valid area
+                valid = (boxes[:, 2] - boxes[:, 0] > 4) & (boxes[:, 3] - boxes[:, 1] > 4)
+                if valid.sum() > 0:
+                    all_boxes.append(boxes[valid])
+                    all_labels.append(labels[valid])
+        
+        if len(all_boxes) > 0:
+            final_boxes = torch.cat(all_boxes, dim=0)
+            final_labels = torch.cat(all_labels, dim=0)
+        else:
+            final_boxes = torch.zeros((0, 4), dtype=torch.float32)
+            final_labels = torch.zeros((0,), dtype=torch.long)
+        
+        # Convert canvas to tensor and normalize
+        tensor_img = TF.to_tensor(canvas)
+        tensor_img = TF.normalize(tensor_img, IMAGENET_MEAN, IMAGENET_STD)
+        
+        target = {
+            'boxes': final_boxes,
+            'labels': final_labels,
+            'image_id': idx,
+        }
+        
+        return tensor_img, target
