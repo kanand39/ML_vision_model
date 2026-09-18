@@ -1,0 +1,225 @@
+"""
+NovaDet Autoresearch Experiment Runner.
+Inspired by Karpathy's autoresearch (https://github.com/karpathy/autoresearch).
+
+Runs time-budgeted experiments, evaluates mAP@0.5, decides KEEP vs DISCARD,
+logs to results.tsv, updates progress.png, and manages checkpoints.
+"""
+
+import sys
+import time
+import argparse
+import subprocess
+import pandas as pd
+from pathlib import Path
+
+# Add project root
+PROJECT_ROOT = Path(__file__).parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+import torch
+from config import TrainConfig, EvalConfig, CHECKPOINT_DIR, get_device
+from novadet.model import NovaDet
+from novadet.data.dataloader import create_train_dataloader, create_val_dataloader
+from novadet.engine.trainer import Trainer
+from novadet.engine.evaluator import Evaluator
+from novadet.viz.autoresearch_plot import plot_autoresearch_progress
+
+
+TSV_PATH = PROJECT_ROOT / "results.tsv"
+PROGRESS_PNG = PROJECT_ROOT / "progress.png"
+
+
+def get_current_commit() -> str:
+    """Get current short git commit hash."""
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, check=True, cwd=str(PROJECT_ROOT)
+        )
+        return res.stdout.strip()
+    except Exception:
+        return "unknown"
+
+
+def get_best_map() -> float:
+    """Read the best mAP recorded so far from results.tsv."""
+    if not TSV_PATH.exists():
+        return 0.0
+    try:
+        df = pd.read_csv(TSV_PATH, sep='\t')
+        if len(df) == 0:
+            return 0.0
+        df['mAP'] = pd.to_numeric(df['mAP'], errors='coerce').fillna(0.0)
+        df['status'] = df['status'].astype(str).str.strip().str.upper()
+        kept = df[df['status'] == 'KEEP']
+        if len(kept) == 0:
+            return 0.0
+        return float(kept['mAP'].max())
+    except Exception:
+        return 0.0
+
+
+def log_experiment(exp_num: int, commit: str, map_val: float, val_loss: float,
+                   fps: float, status: str, description: str):
+    """Append experiment result to results.tsv."""
+    line = f"{exp_num}\t{commit}\t{map_val:.6f}\t{val_loss:.6f}\t{fps:.2f}\t{status}\t{description}\n"
+    with open(TSV_PATH, 'a') as f:
+        f.write(line)
+    print(f"Logged to {TSV_PATH}")
+
+
+def run_experiment(
+    description: str,
+    time_limit: int = 300,
+    eval_batches: int = 50,
+    resume_from_best: bool = True,
+    model_config_kwargs: dict = None,
+    train_config_kwargs: dict = None,
+    auto_commit: bool = True,
+) -> dict:
+    """
+    Execute a single autoresearch experiment.
+    
+    Args:
+        description: Brief description of the hypothesis / modification
+        time_limit: Training duration in seconds (default: 300s / 5 min)
+        eval_batches: Validation batches for mAP evaluation
+        resume_from_best: If True, resumes from checkpoints/novadet_best.pt if available
+        model_config_kwargs: Optional kwargs for NovaDet model
+        train_config_kwargs: Optional kwargs for TrainConfig
+        auto_commit: If True, commits on KEEP
+    """
+    device = get_device()
+    print(f"\n{'='*70}")
+    print(f"AUTORESEARCH EXPERIMENT: {description}")
+    print(f"Time Budget: {time_limit}s | Device: {device} | Eval batches: {eval_batches}")
+    print(f"{'='*70}\n")
+    
+    train_kwargs = train_config_kwargs or {}
+    train_cfg = TrainConfig(time_limit_seconds=time_limit, **train_kwargs)
+    
+    # Initialize model
+    model_kwargs = model_config_kwargs or {}
+    model = NovaDet(num_classes=20, **model_kwargs)
+    
+    best_ckpt_path = CHECKPOINT_DIR / "novadet_best.pt"
+    if resume_from_best and best_ckpt_path.exists():
+        try:
+            print(f"Resuming weights from best checkpoint: {best_ckpt_path}")
+            model, _ = NovaDet.load_checkpoint(str(best_ckpt_path), num_classes=20, device=device)
+        except Exception as e:
+            print(f"Could not load best checkpoint ({e}), starting fresh.")
+    
+    model = model.to(device)
+    
+    # DataLoaders
+    print("Preparing DataLoaders (VOC2007)...")
+    train_loader = create_train_dataloader(
+        image_size=train_cfg.image_size,
+        batch_size=train_cfg.batch_size,
+        num_workers=2,
+    )
+    val_loader = create_val_dataloader(
+        image_size=train_cfg.image_size,
+        batch_size=train_cfg.batch_size,
+        num_workers=2,
+    )
+    
+    # Train
+    trainer = Trainer(model=model, train_config=train_cfg, device=device)
+    train_start = time.time()
+    train_metrics = trainer.train_one_run(dataloader=train_loader, time_limit=time_limit)
+    train_time = time.time() - train_start
+    
+    # Evaluate
+    print("\nEvaluating validation mAP...")
+    evaluator = Evaluator(num_classes=20, iou_threshold=0.5, device=device)
+    eval_metrics = evaluator.evaluate(model, val_loader, max_batches=eval_batches)
+    
+    mAP = eval_metrics.get('mAP', 0.0)
+    fps = eval_metrics.get('fps', 0.0)
+    final_loss = train_metrics.get('final_loss', 0.0)
+    
+    # Compare with running best
+    prev_best_mAP = get_best_map()
+    
+    # Count total experiments so far
+    exp_count = 0
+    if TSV_PATH.exists():
+        try:
+            df = pd.read_csv(TSV_PATH, sep='\t')
+            exp_count = len(df)
+        except Exception:
+            exp_count = 0
+    
+    # Decision rule:
+    # First experiment (baseline) or improvement over best -> KEEP
+    is_baseline = (exp_count == 0)
+    if is_baseline or (mAP > prev_best_mAP):
+        status = "KEEP"
+        running_best = mAP
+        # Save new best checkpoint
+        best_ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+        model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
+        print(f"🌟 NEW BEST ACHIEVED: mAP={mAP:.4f} (previous: {prev_best_mAP:.4f}) -> KEEP")
+    else:
+        status = "DISCARD"
+        running_best = prev_best_mAP
+        print(f"❌ REGRESSION/NO GAIN: mAP={mAP:.4f} <= best={prev_best_mAP:.4f} -> DISCARD")
+    
+    commit_hash = get_current_commit()
+    log_experiment(
+        exp_num=exp_count,
+        commit=commit_hash,
+        map_val=mAP,
+        val_loss=final_loss,
+        fps=fps,
+        status=status,
+        description=description,
+    )
+    
+    # Update progress plot
+    plot_autoresearch_progress(
+        tsv_path=str(TSV_PATH),
+        output_path=str(PROGRESS_PNG),
+        metric_name="mAP",
+        higher_is_better=True,
+    )
+    
+    # Summary Output
+    print(f"\n{'='*30} SUMMARY {'='*30}")
+    print(f"experiment:       #{exp_count}")
+    print(f"val_mAP:          {mAP:.4f}")
+    print(f"val_loss:         {final_loss:.4f}")
+    print(f"training_seconds: {train_time:.1f}")
+    print(f"inference_fps:    {fps:.1f}")
+    print(f"status:           {status}")
+    print(f"description:      {description}")
+    print(f"running_best_mAP: {running_best:.4f}")
+    print(f"{'='*69}\n")
+    
+    return {
+        'experiment': exp_count,
+        'mAP': mAP,
+        'final_loss': final_loss,
+        'fps': fps,
+        'status': status,
+        'running_best': running_best,
+    }
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description="NovaDet Autoresearch Runner")
+    parser.add_argument("--desc", type=str, default="experiment", help="Description of experiment")
+    parser.add_argument("--time-limit", type=int, default=300, help="Training time in seconds")
+    parser.add_argument("--eval-batches", type=int, default=50, help="Number of validation batches to evaluate")
+    parser.add_argument("--fresh", action="store_true", help="Do not resume from previous best checkpoint")
+    args = parser.parse_args()
+    
+    run_experiment(
+        description=args.desc,
+        time_limit=args.time_limit,
+        eval_batches=args.eval_batches,
+        resume_from_best=not args.fresh,
+    )

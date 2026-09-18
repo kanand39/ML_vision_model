@@ -35,8 +35,10 @@ class FCOSHead(nn.Module):
         num_classes: int = 20,
         num_convs: int = 4,
         num_levels: int = 5,
+        strides: tuple = (8, 16, 32, 64, 128),
     ):
         super().__init__()
+        self.strides = strides
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -119,10 +121,10 @@ class FCOSHead(nn.Module):
             # Predictions
             cls_logits.append(self.cls_logits(cls_feat))
             
-            # Box regression with per-level scaling
+            # Box regression with per-level scaling and stride normalization
             bbox_reg = self.scales[level_idx](self.bbox_pred(reg_feat))
-            # Ensure positive distances using ReLU (FCOS uses exp, but ReLU is more stable)
-            bbox_preds.append(torch.relu(bbox_reg))
+            stride = self.strides[level_idx] if level_idx < len(self.strides) else 8
+            bbox_preds.append(torch.exp(bbox_reg.clamp(-5.0, 5.0)) * stride)
             
             centerness_preds.append(self.centerness(cls_feat))
         

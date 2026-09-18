@@ -40,10 +40,24 @@ class FocalLoss(nn.Module):
         Args:
             pred: (N, num_classes) raw logits
             target: (N,) integer class labels (0-indexed, -1 for ignore)
+                    OR (N, num_classes) binary/one-hot target matrix
         
         Returns:
             Scalar focal loss
         """
+        if target.ndim == 2:
+            p = torch.sigmoid(pred)
+            ce_loss = F.binary_cross_entropy_with_logits(pred, target, reduction='none')
+            p_t = p * target + (1 - p) * (1 - target)
+            alpha_t = self.alpha * target + (1 - self.alpha) * (1 - target)
+            focal_weight = alpha_t * (1 - p_t) ** self.gamma
+            loss = focal_weight * ce_loss
+            if self.reduction == 'mean':
+                return loss.mean()
+            elif self.reduction == 'sum':
+                return loss.sum()
+            return loss
+        
         num_classes = pred.shape[1]
         
         # Filter ignored samples
@@ -205,14 +219,16 @@ class CombinedDetectionLoss(nn.Module):
         pos_mask = cls_targets > 0
         num_pos = max(pos_mask.sum().item(), 1)
         
-        # Classification loss (on all valid samples)
+        # Classification loss (on all valid samples: background is target 0, foreground is 1..num_classes)
         valid_mask = cls_targets >= 0
         if valid_mask.sum() > 0:
-            # For FCOS, class 0 is background — shift targets to 0-indexed for foreground
-            cls_targets_shifted = cls_targets.clone()
-            cls_targets_shifted[cls_targets == 0] = -1  # Mark background as ignore for focal
-            cls_targets_shifted[pos_mask] = cls_targets[pos_mask] - 1  # 1-indexed to 0-indexed
-            cls_loss = self.focal_loss(cls_logits[valid_mask], cls_targets_shifted[valid_mask]) / num_pos
+            target_valid = cls_targets[valid_mask]
+            pred_valid = cls_logits[valid_mask]
+            target_one_hot = torch.zeros_like(pred_valid)
+            pos_valid = target_valid > 0
+            if pos_valid.sum() > 0:
+                target_one_hot[pos_valid, target_valid[pos_valid] - 1] = 1.0
+            cls_loss = self.focal_loss(pred_valid, target_one_hot) / num_pos
         else:
             cls_loss = cls_logits.sum() * 0.0
         

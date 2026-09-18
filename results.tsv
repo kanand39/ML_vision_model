@@ -1,0 +1,2 @@
+experiment	commit	mAP	val_loss	fps	status	description
+0	7025176	0.056626	2.365418	1.91	KEEP	test pipeline
