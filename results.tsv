@@ -1,2 +1,3 @@
 experiment	commit	mAP	val_loss	fps	status	description
 0	7025176	0.056626	2.365418	1.91	KEEP	test pipeline
+1	2b9f67c	0.201428	1.587185	3.60	KEEP	COCO pre-trained init + CIoU loss
