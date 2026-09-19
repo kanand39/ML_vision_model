@@ -45,3 +45,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 43	2b8dcf8	0.639737	1.231825	3.63	DISCARD	ATSS Dynamic Sample Selection + PAFPN + Overlapping Multi-Scale + Res 576
 44	2b8dcf8	0.366597	1.596376	1.42	DISCARD	ConvNeXt-Tiny Modern Vision Backbone + PAFPN + Overlapping Multi-Scale + Res 576
 45	c1c20bf	0.683825	1.283733	2.50	KEEP	Deep Convergence Run (30 min / 1800s) + PAFPN + Overlapping Multi-Scale + Mosaic + Polyak EMA + Res 576
+46	5f34deb	0.691060	0.873915	2.60	KEEP	Deep Convergence Run (30 min / 1800s) + Balanced Loss (cls=1.5, reg=2.5, ctr=0.5) + PAFPN + EMA 0.997 + Res 576
