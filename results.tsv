@@ -21,3 +21,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 19	02d99c2	0.630378	1.350132	6.35	DISCARD	Adaptive Relative Box Center Sampling (35% clamp) + LR 3e-6 + Res 576 + EMA
 20	f79a6fb	0.630992	1.163738	5.22	DISCARD	Centerness Gradient Re-balancing (ctr_weight=0.5, reg=2.5) + Res 576 + EMA
 21	b592543	0.632516	1.345022	5.61	DISCARD	Aspect-Preserving Mosaic Augmentation + Res 576 + Center Sampling 1.5 + EMA
+22	a6fb204	0.632114	1.238706	5.79	DISCARD	Aspect-Preserving Mosaic + Balanced Loss (ctr=0.8, reg=2.5) + LR 2.5e-6 + Res 576 + EMA
