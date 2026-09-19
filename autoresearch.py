@@ -218,6 +218,12 @@ def run_experiment(
             eval_model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
         else:
             model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
+        if time_limit >= 1000:
+            target_ckpt = CHECKPOINT_DIR / "novadet_30min_target.pt"
+            if hasattr(eval_model, 'save_checkpoint'):
+                eval_model.save_checkpoint(str(target_ckpt), metrics={'mAP': mAP, 'val_loss': final_loss})
+            else:
+                model.save_checkpoint(str(target_ckpt), metrics={'mAP': mAP, 'val_loss': final_loss})
         print(f"🌟 NEW BEST ACHIEVED: mAP={mAP:.4f} (previous: {prev_best_mAP:.4f}) -> KEEP")
     else:
         status = "DISCARD"
