@@ -5,3 +5,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 3	e690b9e	0.391473	1.448367	3.16	KEEP	Mosaic Augmentation p=0.4 + DCNv2
 4	bf49772	0.366412	1.667581	0.23	DISCARD	Focal Loss (a=0.30, g=1.8) + Mosaic + DCNv2
 5	bf49772	0.461744	1.184014	9.72	KEEP	Fine-tune LR 8e-5 + Mosaic + DCNv2 + ScoreThresh 0.05
+6	31f00d0	0.522285	1.246126	10.73	KEEP	Batch Size 8 + LR 6e-5 + Mosaic + DCNv2
