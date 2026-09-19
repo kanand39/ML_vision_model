@@ -234,11 +234,70 @@ class CIoULoss(nn.Module):
         return loss
 
 
+class DIoULoss(nn.Module):
+    """
+    Distance-IoU (DIoU) Loss for bounding box regression.
+    
+    Considers overlap area and normalized distance between center points:
+    DIoU = IoU - (rho^2(b, b_gt) / c^2)
+    Loss = 1 - DIoU
+    
+    Args:
+        reduction: Loss reduction method ('mean', 'sum', 'none')
+    """
+    
+    def __init__(self, reduction: str = 'mean'):
+        super().__init__()
+        self.reduction = reduction
+    
+    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        if pred.shape[0] == 0:
+            return pred.sum() * 0.0
+        
+        # Centers
+        cx_pred = (pred[:, 0] + pred[:, 2]) * 0.5
+        cy_pred = (pred[:, 1] + pred[:, 3]) * 0.5
+        cx_gt = (target[:, 0] + target[:, 2]) * 0.5
+        cy_gt = (target[:, 1] + target[:, 3]) * 0.5
+        rho2 = (cx_pred - cx_gt) ** 2 + (cy_pred - cy_gt) ** 2
+        
+        # Enclosing box diagonal squared
+        enc_x1 = torch.min(pred[:, 0], target[:, 0])
+        enc_y1 = torch.min(pred[:, 1], target[:, 1])
+        enc_x2 = torch.max(pred[:, 2], target[:, 2])
+        enc_y2 = torch.max(pred[:, 3], target[:, 3])
+        c2 = (enc_x2 - enc_x1) ** 2 + (enc_y2 - enc_y1) ** 2 + 1e-7
+        
+        # Widths and heights
+        w_pred = (pred[:, 2] - pred[:, 0]).clamp(min=1e-6)
+        h_pred = (pred[:, 3] - pred[:, 1]).clamp(min=1e-6)
+        w_gt = (target[:, 2] - target[:, 0]).clamp(min=1e-6)
+        h_gt = (target[:, 3] - target[:, 1]).clamp(min=1e-6)
+        
+        # IoU
+        inter_x1 = torch.max(pred[:, 0], target[:, 0])
+        inter_y1 = torch.max(pred[:, 1], target[:, 1])
+        inter_x2 = torch.min(pred[:, 2], target[:, 2])
+        inter_y2 = torch.min(pred[:, 3], target[:, 3])
+        inter = (inter_x2 - inter_x1).clamp(min=0) * (inter_y2 - inter_y1).clamp(min=0)
+        union = w_pred * h_pred + w_gt * h_gt - inter + 1e-7
+        iou = inter / union
+        
+        diou = iou - (rho2 / c2)
+        loss = 1.0 - diou
+        
+        if self.reduction == 'mean':
+            return loss.mean()
+        elif self.reduction == 'sum':
+            return loss.sum()
+        return loss
+
+
 class CombinedDetectionLoss(nn.Module):
     """
     Combined loss for object detection: classification + regression + centerness.
     
-    Total Loss = λ_cls * FocalLoss + λ_reg * (CIoULoss or GIoULoss) + λ_ctr * CenternessLoss
+    Total Loss = λ_cls * FocalLoss + λ_reg * (CIoULoss or DIoULoss or GIoULoss) + λ_ctr * CenternessLoss
     
     Args:
         num_classes: Number of object classes
@@ -247,7 +306,7 @@ class CombinedDetectionLoss(nn.Module):
         ctr_weight: Weight for centerness loss (default: 1.0)
         focal_alpha: Focal loss alpha (default: 0.25)
         focal_gamma: Focal loss gamma (default: 2.0)
-        reg_loss_type: 'ciou' or 'giou' (default: 'ciou')
+        reg_loss_type: 'ciou', 'diou', or 'giou' (default: 'ciou')
     """
     
     def __init__(
@@ -273,6 +332,8 @@ class CombinedDetectionLoss(nn.Module):
         self.focal_loss = FocalLoss(alpha=focal_alpha, gamma=focal_gamma, reduction='sum')
         if reg_loss_type == 'ciou':
             self.reg_loss_fn = CIoULoss(reduction='sum')
+        elif reg_loss_type == 'diou':
+            self.reg_loss_fn = DIoULoss(reduction='sum')
         else:
             self.reg_loss_fn = GIoULoss(reduction='sum')
         self.giou_loss = self.reg_loss_fn  # Backward compatibility

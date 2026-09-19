@@ -34,3 +34,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 32	631f5cd	0.641536	1.314401	5.54	DISCARD	Warmup Cosine Restart (1.6e-5, 30-step warmup) + Polyak EMA (0.996) + Res 576
 33	dccb4b0	0.642513	1.340025	3.68	DISCARD	Multi-Scale Training (512-608) + Warmup Cosine Decay (5e-6 to 2e-7) + EMA 0.997
 34	b167325	0.640592	1.399310	5.98	DISCARD	Boosted Cls Gradient (cls_weight=2.0, reg=2.5, ctr=1.0) + Warmup Cosine (6e-6 to 2e-7) + Res 576
+35	75e86cc	0.643631	1.419324	5.64	DISCARD	Distance-IoU (DIoU) Loss + Balanced Cls 1.5 + Warmup Cosine (5e-6 to 2e-7) + Res 576

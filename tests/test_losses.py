@@ -171,3 +171,24 @@ class TestCombinedDetectionLoss:
         result['total'].backward()
         assert cls_logits.grad is not None
         assert not torch.isnan(cls_logits.grad).any()
+
+
+class TestDIoULoss:
+    def test_identical_boxes(self):
+        """Identical boxes should give IoU=1, penalty=0, loss=0."""
+        from novadet.losses import DIoULoss
+        loss_fn = DIoULoss()
+        boxes = torch.tensor([[10.0, 10.0, 50.0, 50.0]])
+        loss = loss_fn(boxes, boxes)
+        assert abs(loss.item()) < 1e-4
+
+    def test_gradients_flow(self):
+        """Gradients should flow to predictions."""
+        from novadet.losses import DIoULoss
+        loss_fn = DIoULoss()
+        pred = torch.tensor([[10.0, 10.0, 50.0, 50.0]], requires_grad=True)
+        target = torch.tensor([[15.0, 15.0, 55.0, 55.0]])
+        loss = loss_fn(pred, target)
+        loss.backward()
+        assert pred.grad is not None
+        assert not torch.isnan(pred.grad).any()
