@@ -18,3 +18,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 16	5b8b278	0.629273	1.293967	6.50	KEEP	Calibrated ScoreThresh 0.08 + Res 576 + Batch 8 + LR 5e-6 + EMA
 17	f2444a2	0.633969	1.470396	6.30	KEEP	Deep Convergence (15 min) + Res 576 + Center Sampling + EMA
 18	9e752e6	0.630638	1.306047	5.86	DISCARD	Bilinear FPN Upsampling + Res 576 + Center Sampling 1.5 + EMA
+19	02d99c2	0.630378	1.350132	6.35	DISCARD	Adaptive Relative Box Center Sampling (35% clamp) + LR 3e-6 + Res 576 + EMA
