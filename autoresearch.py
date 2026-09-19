@@ -84,6 +84,7 @@ def run_experiment(
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     score_threshold: float = 0.05,
+    nms_threshold: float = 0.5,
     lr: float = None,
     batch_size: int = None,
     model_config_kwargs: dict = None,
@@ -195,7 +196,7 @@ def run_experiment(
     # Evaluate
     print("\nEvaluating validation mAP...")
     eval_model = trainer.get_eval_model() if hasattr(trainer, 'get_eval_model') else model
-    evaluator = Evaluator(num_classes=20, iou_threshold=0.5, score_threshold=score_threshold, device=device)
+    evaluator = Evaluator(num_classes=20, iou_threshold=0.5, score_threshold=score_threshold, nms_threshold=nms_threshold, device=device)
     eval_metrics = evaluator.evaluate(eval_model, val_loader, max_batches=eval_batches)
     
     mAP = eval_metrics.get('mAP', 0.0)
@@ -294,6 +295,7 @@ if __name__ == '__main__':
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
     parser.add_argument("--focal-alpha", type=float, default=None, help="Override focal loss alpha")
     parser.add_argument("--focal-gamma", type=float, default=None, help="Override focal loss gamma")
+    parser.add_argument("--cls-weight", type=float, default=None, help="Override classification loss weight")
     parser.add_argument("--reg-weight", type=float, default=None, help="Override CIoU regression loss weight")
     parser.add_argument("--ctr-weight", type=float, default=None, help="Override centerness loss weight")
     parser.add_argument("--freeze-stages", type=int, default=None, help="Override backbone freeze stages (0=train all stages)")
@@ -303,7 +305,9 @@ if __name__ == '__main__':
     parser.add_argument("--backbone", type=str, default="resnet50", help="Backbone architecture ('resnet50', 'convnext_tiny')")
     parser.add_argument("--atss", action="store_true", help="Use Adaptive Training Sample Selection (ATSS) dynamic assigner")
     parser.add_argument("--pafpn", action="store_true", help="Use PANet bottom-up path aggregation network (PAFPN)")
+    parser.add_argument("--tal", action="store_true", help="Use Task-Aligned cross-gating head (TOOD / TAL)")
     parser.add_argument("--multiscale", action="store_true", help="Enable multi-scale training resolution jitter (512-608)")
+    parser.add_argument("--nms-thresh", type=float, default=0.5, help="NMS IoU threshold for evaluation (default: 0.5)")
     args = parser.parse_args()
     
     train_kwargs = {}
@@ -313,6 +317,8 @@ if __name__ == '__main__':
         train_kwargs['focal_alpha'] = args.focal_alpha
     if args.focal_gamma is not None:
         train_kwargs['focal_gamma'] = args.focal_gamma
+    if args.cls_weight is not None:
+        train_kwargs['cls_weight'] = args.cls_weight
     if args.reg_weight is not None:
         train_kwargs['reg_weight'] = args.reg_weight
     if args.ctr_weight is not None:
@@ -333,6 +339,8 @@ if __name__ == '__main__':
         model_kwargs['freeze_backbone_stages'] = args.freeze_stages
     if args.pafpn:
         model_kwargs['use_pafpn'] = True
+    if args.tal:
+        model_kwargs['use_task_aligned'] = True
         
     run_experiment(
         description=args.desc,
@@ -342,9 +350,11 @@ if __name__ == '__main__':
         use_coco_pretrained=args.coco,
         use_deformable=args.deformable,
         use_pafpn=args.pafpn,
+        use_task_aligned=args.tal,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         score_threshold=args.score_thresh,
+        nms_threshold=args.nms_thresh,
         lr=args.lr,
         batch_size=args.batch_size,
         model_config_kwargs=model_kwargs if model_kwargs else None,

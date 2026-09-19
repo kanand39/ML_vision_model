@@ -433,7 +433,7 @@ class Trainer:
                 # Multi-scale training jitter: randomly sample resolution every 8 batches
                 if getattr(self.config, 'multiscale_training', False):
                     if batches_processed % 8 == 0:
-                        self.cur_image_size = random.choice([512, 544, 576, 608])
+                        self.cur_image_size = random.choice([512, 544, 576, 608, 640])
                     target_sz = getattr(self, 'cur_image_size', images.shape[2])
                     if target_sz != images.shape[2]:
                         scale_factor = float(target_sz) / float(images.shape[2])

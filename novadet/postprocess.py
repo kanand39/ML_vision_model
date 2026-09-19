@@ -114,8 +114,8 @@ def postprocess_detections(
             bbox_pred = bbox_pred.permute(1, 2, 0).reshape(-1, 4)
             ctr_scores = ctr_pred.permute(1, 2, 0).reshape(-1).sigmoid()
             
-            # Weight classification scores by centerness (geometric mean per official FCOS)
-            cls_scores = torch.sqrt(cls_scores * ctr_scores.unsqueeze(1))
+            # Calibrated centerness weighting: prioritize classification confidence while suppressing low-centerness edges
+            cls_scores = (cls_scores ** 0.75) * (ctr_scores.unsqueeze(1) ** 0.25)
             
             # Pre-NMS top-K per level
             max_scores, _ = cls_scores.max(dim=1)

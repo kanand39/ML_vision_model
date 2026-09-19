@@ -128,8 +128,19 @@ def plot_autoresearch_progress(
                 zorder=5,
             )
     
-    # Plot 30-minute deep convergence runs in purple (same size point as kept, unconnected)
+    # Plot 30-minute deep convergence runs in purple (connected with dashed trendline)
     if len(deep_runs) > 0:
+        if len(deep_runs) > 1:
+            ax.plot(
+                deep_runs.index,
+                deep_runs[metric_name],
+                color='#9b59b6',
+                linestyle='--',
+                linewidth=1.8,
+                alpha=0.75,
+                label='30-min Frontier',
+                zorder=5,
+            )
         ax.scatter(
             deep_runs.index,
             deep_runs[metric_name],
@@ -138,7 +149,7 @@ def plot_autoresearch_progress(
             linewidths=1.5,
             s=70,
             marker='o',
-            label='30-min Deep Run',
+            label='30-min Deep Run' if len(deep_runs) <= 1 else None,
             zorder=6,
         )
         for idx, row in deep_runs.iterrows():
