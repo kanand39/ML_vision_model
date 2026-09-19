@@ -258,6 +258,7 @@ if __name__ == '__main__':
     parser.add_argument("--deformable", action="store_true", help="Use deformable convs in detection head")
     parser.add_argument("--mosaic", action="store_true", help="Use Mosaic 4-image data augmentation")
     parser.add_argument("--mosaic-prob", type=float, default=0.5, help="Mosaic augmentation probability")
+    parser.add_argument("--image-size", type=int, default=None, help="Input resolution (default: 512)")
     parser.add_argument("--lr", type=float, default=None, help="Override learning rate")
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
     parser.add_argument("--focal-alpha", type=float, default=None, help="Override focal loss alpha")
@@ -270,6 +271,8 @@ if __name__ == '__main__':
     args = parser.parse_args()
     
     train_kwargs = {}
+    if args.image_size is not None:
+        train_kwargs['image_size'] = args.image_size
     if args.focal_alpha is not None:
         train_kwargs['focal_alpha'] = args.focal_alpha
     if args.focal_gamma is not None:
