@@ -133,42 +133,66 @@ def plot_autoresearch_progress(
         ax.scatter(
             deep_runs.index,
             deep_runs[metric_name],
-            color='#9b59b6',
-            edgecolors='#5b2c6f',
-            linewidths=2.0,
-            s=140,
+            color='#8E24AA',
+            edgecolors='#4A148C',
+            linewidths=3.0,
+            s=260,
             marker='D',
-            label='30-min Deep Run (Target)',
-            zorder=6,
+            label='30-min Deep Target (0.6509 mAP)',
+            zorder=8,
         )
         for idx, row in deep_runs.iterrows():
             val = row[metric_name]
-            desc = str(row['description'])
-            if len(desc) > 32:
-                desc = desc[:29] + '...'
-            ax.annotate(
-                f"🎯 30-min Target ({val:.4f})",
-                xy=(idx, val),
-                xytext=(8, 14),
-                textcoords="offset points",
-                fontsize=9,
-                fontweight='bold',
-                color='#8e44ad',
-                rotation=25,
-                rotation_mode='anchor',
-                va='bottom',
-                ha='left',
-                zorder=7,
+            # Bold dashed purple horizontal guideline showing benchmark target level
+            ax.axhline(
+                y=val,
+                color='#8E24AA',
+                linestyle='--',
+                linewidth=2.0,
+                alpha=0.85,
+                zorder=3,
+                label='30-min Target Frontier',
             )
+            # Prominent purple callout badge positioned cleanly inside the plot
+            ax.annotate(
+                f"TARGET: {val:.4f} mAP (30-min Deep Run)",
+                xy=(idx, val),
+                xytext=(-20, 24),
+                textcoords="offset points",
+                fontsize=10,
+                fontweight='bold',
+                color='#ffffff',
+                ha='right',
+                va='bottom',
+                bbox=dict(
+                    boxstyle='round,pad=0.5',
+                    facecolor='#7B1FA2',
+                    edgecolor='#4A148C',
+                    linewidth=2.0,
+                    alpha=0.98,
+                ),
+                arrowprops=dict(
+                    arrowstyle='->',
+                    color='#7B1FA2',
+                    lw=2.0,
+                ),
+                zorder=9,
+            )
+    
+    # Axis limits with generous margins so markers and labels are never clipped
+    ax.set_xlim(-1, max(n_total + 2, 31))
+    if higher_is_better:
+        current_max = valid[metric_name].max()
+        ax.set_ylim(0.0, max(current_max + 0.08, 0.72))
     
     # Styling
     direction_str = "higher is better" if higher_is_better else "lower is better"
     ax.set_title(
         f"Autoresearch Progress: {n_total} Experiments, {n_kept} Kept Improvements",
-        fontsize=14,
+        fontsize=15,
         fontweight='bold',
-        pad=15,
-        color='#222222',
+        pad=18,
+        color='#111111',
     )
     ax.set_xlabel("Experiment #", fontsize=11, fontweight='medium', color='#333333')
     ax.set_ylabel(f"Validation {metric_name} ({direction_str})", fontsize=11, fontweight='medium', color='#333333')
@@ -177,7 +201,18 @@ def plot_autoresearch_progress(
     for spine in ax.spines.values():
         spine.set_color('#cccccc')
     
-    ax.legend(loc='upper left', framealpha=0.9, facecolor='#ffffff', edgecolor='#e0e0e0', fontsize=9)
+    # De-duplicate legend labels while preserving order
+    handles, labels = ax.get_legend_handles_labels()
+    by_label = dict(zip(labels, handles))
+    ax.legend(
+        by_label.values(),
+        by_label.keys(),
+        loc='upper left',
+        framealpha=0.95,
+        facecolor='#ffffff',
+        edgecolor='#cccccc',
+        fontsize=10,
+    )
     
     plt.tight_layout()
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
