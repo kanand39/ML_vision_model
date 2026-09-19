@@ -55,3 +55,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 53	a9d69e7	0.694437	0.810665	2.57	DISCARD	5-min Frontier Advance: Late-Stage Mosaic Decay (prob=0.2) for Pristine Natural Box Regression
 54	28939e6	0.694664	0.676719	2.32	DISCARD	5-min Frontier Advance: Higher Fine-Tuning Step-Size (lr=8e-6) + mosaic_prob=0.35
 55	c55e4f7	0.686021	1.138773	2.69	DISCARD	30-min Deep Convergence Plateau Breaker: PAFPN + Multi-Scale Jitter [512-640] + Mosaic 0.35 + Balanced Loss + EMA 0.997
+56	cbe4833	0.690488	0.787709	2.73	DISCARD	5-min Frontier Advance: Cross-Task Aligned Gating (TAL) + PAFPN + Multi-Scale Jitter + EMA 0.997
