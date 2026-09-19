@@ -69,3 +69,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 67	3987d13	0.712839	0.952886	5.31	DISCARD	5-min Frontier Advance: LR 2.2e-6 Fine Polishing on 0.7135 Record
 68	bb2148a	0.711381	0.863018	4.65	DISCARD	5-min Frontier Advance: Active Annealing (LR 2.5e-6 -> 1.25e-7 floor) on 0.7135 Record
 69	fe1542e	0.717046	0.911654	4.34	KEEP	5-min Frontier Advance: Milder Base LR 8e-5 + Full Active Annealing on 0.7135 Record
+70	c0ffe10	0.713722	0.751355	4.41	DISCARD	5-min Frontier Advance: Calibrated LR 3.5e-5 + Active Annealing to Target 0.720+ on 0.7170 Record
