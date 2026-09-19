@@ -10,7 +10,9 @@ import torch.nn as nn
 import copy
 import time
 import math
+import random
 import json
+import torch.nn.functional as F
 from pathlib import Path
 from tqdm import tqdm
 
@@ -292,6 +294,18 @@ class Trainer:
                     print(f"\n⏱ Time limit reached ({elapsed:.1f}s)")
                     break
                 
+                # Multi-scale training jitter: randomly sample resolution every 8 batches
+                if getattr(self.config, 'multiscale_training', False):
+                    if batches_processed % 8 == 0:
+                        self.cur_image_size = random.choice([512, 544, 576, 608])
+                    target_sz = getattr(self, 'cur_image_size', images.shape[2])
+                    if target_sz != images.shape[2]:
+                        scale_factor = float(target_sz) / float(images.shape[2])
+                        images = F.interpolate(images, size=(target_sz, target_sz), mode='bilinear', align_corners=False)
+                        for t in targets:
+                            if t['boxes'].shape[0] > 0:
+                                t['boxes'] = t['boxes'] * scale_factor
+                
                 # Move to device
                 images = images.to(self.device)
                 
@@ -302,16 +316,17 @@ class Trainer:
                 total_batch_loss = torch.tensor(0.0, device=self.device)
                 batch_loss_dict = {'cls': 0.0, 'reg': 0.0, 'ctr': 0.0}
                 
+                # Compute points once per batch (shared across all images in batch)
+                feature_sizes = [
+                    (pred.shape[2], pred.shape[3])
+                    for pred in predictions['cls_logits']
+                ]
+                points_per_level = generate_points(feature_sizes, FPN_STRIDES, self.device)
+                all_points = torch.cat(points_per_level, dim=0)
+                
                 for img_idx in range(images.shape[0]):
                     gt_boxes = targets[img_idx]['boxes'].to(self.device)
                     gt_labels = targets[img_idx]['labels'].to(self.device)
-                    
-                    # Get feature sizes for point generation
-                    feature_sizes = [
-                        (pred.shape[2], pred.shape[3])
-                        for pred in predictions['cls_logits']
-                    ]
-                    points_per_level = generate_points(feature_sizes, FPN_STRIDES, self.device)
                     
                     # Assign targets
                     cls_targets, reg_targets, ctr_targets = self.target_assigner.assign(
@@ -335,12 +350,9 @@ class Trainer:
                     ], dim=0)
                     
                     # Convert regression targets to box format for GIoU
-                    # Points + distances → boxes
-                    all_points = torch.cat(points_per_level, dim=0)
                     pos_mask = cls_targets > 0
                     
                     if pos_mask.sum() > 0:
-                        # Decode predicted distances to boxes
                         pred_boxes = torch.zeros_like(bbox_pred)
                         pred_boxes[:, 0] = all_points[:, 0] - bbox_pred[:, 0]
                         pred_boxes[:, 1] = all_points[:, 1] - bbox_pred[:, 1]

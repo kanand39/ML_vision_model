@@ -82,6 +82,9 @@ class TrainConfig:
     # FCOS Center Sampling radius (0.0 = full box, 1.5 = center region)
     center_sampling_radius: float = 0.0
     
+    # Multi-scale training jitter
+    multiscale_training: bool = False
+    
     # Training control
     time_limit_seconds: int = 300  # 5 minutes default
     gradient_clip_norm: float = 10.0

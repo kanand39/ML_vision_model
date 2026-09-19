@@ -132,10 +132,10 @@ def run_experiment(
             ckpt_has_deform = any('offset_conv' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs['use_deformable'] = ckpt_has_deform
             model = NovaDet(num_classes=20, **model_kwargs)
-            model.load_state_dict(ckpt['model_state_dict'])
+            missing, unexpected = model.load_state_dict(ckpt['model_state_dict'], strict=False)
             loaded_from_ckpt = True
             ckpt_map = ckpt.get('metrics', {}).get('mAP', 'unknown')
-            print(f"✅ Successfully loaded checkpoint (mAP: {ckpt_map}, deformable: {ckpt_has_deform})")
+            print(f"✅ Successfully loaded checkpoint (mAP: {ckpt_map}, missing: {len(missing)}, unexpected: {len(unexpected)})")
         except Exception as e:
             print(f"Could not load best checkpoint ({e}), starting fresh.")
             model_kwargs['use_deformable'] = use_deformable
