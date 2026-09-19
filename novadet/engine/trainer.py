@@ -211,6 +211,7 @@ class Trainer:
             focal_gamma=self.config.focal_gamma,
             reg_loss_type=getattr(self.config, 'reg_loss_type', 'ciou'),
             use_quality_focal=getattr(self.config, 'use_quality_focal', False),
+            class_weights=getattr(self.config, 'class_weights', None),
         )
         
         # Optimizer

@@ -28,11 +28,15 @@ class FocalLoss(nn.Module):
         reduction: Loss reduction method ('mean', 'sum', 'none')
     """
     
-    def __init__(self, alpha: float = 0.25, gamma: float = 2.0, reduction: str = 'sum'):
+    def __init__(self, alpha: float = 0.25, gamma: float = 2.0, reduction: str = 'sum', class_weights: torch.Tensor = None):
         super().__init__()
         self.alpha = alpha
         self.gamma = gamma
         self.reduction = reduction
+        if class_weights is not None:
+            self.register_buffer('class_weights', class_weights.float())
+        else:
+            self.class_weights = None
     
     def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
         """
@@ -78,7 +82,11 @@ class FocalLoss(nn.Module):
         ce_loss = F.binary_cross_entropy_with_logits(pred, target_one_hot, reduction='none')
         
         p_t = p * target_one_hot + (1 - p) * (1 - target_one_hot)
-        alpha_t = self.alpha * target_one_hot + (1 - self.alpha) * (1 - target_one_hot)
+        if self.class_weights is not None:
+            cw = self.class_weights.to(pred.device).unsqueeze(0)
+            alpha_t = (self.alpha * cw) * target_one_hot + (1 - self.alpha) * (1 - target_one_hot)
+        else:
+            alpha_t = self.alpha * target_one_hot + (1 - self.alpha) * (1 - target_one_hot)
         focal_weight = alpha_t * (1 - p_t) ** self.gamma
         
         loss = focal_weight * ce_loss
@@ -319,6 +327,7 @@ class CombinedDetectionLoss(nn.Module):
         focal_gamma: float = 2.0,
         reg_loss_type: str = 'ciou',
         use_quality_focal: bool = False,
+        class_weights: torch.Tensor = None,
     ):
         super().__init__()
         
@@ -329,7 +338,7 @@ class CombinedDetectionLoss(nn.Module):
         self.reg_loss_type = reg_loss_type
         self.use_quality_focal = use_quality_focal
         
-        self.focal_loss = FocalLoss(alpha=focal_alpha, gamma=focal_gamma, reduction='sum')
+        self.focal_loss = FocalLoss(alpha=focal_alpha, gamma=focal_gamma, reduction='sum', class_weights=class_weights)
         if reg_loss_type == 'ciou':
             self.reg_loss_fn = CIoULoss(reduction='sum')
         elif reg_loss_type == 'diou':

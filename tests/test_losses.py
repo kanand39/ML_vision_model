@@ -171,6 +171,26 @@ class TestCombinedDetectionLoss:
         result['total'].backward()
         assert cls_logits.grad is not None
         assert not torch.isnan(cls_logits.grad).any()
+    
+    def test_class_weighted_focal_loss(self):
+        """Class weights should modulate loss magnitudes proportionally across categories."""
+        cw = torch.ones(20)
+        cw[0] = 2.0  # Class 0 has 2x weight
+        cw[1] = 0.5  # Class 1 has 0.5x weight
+        loss_fn = CombinedDetectionLoss(num_classes=20, class_weights=cw)
+        
+        logits1 = torch.zeros(1, 20, requires_grad=True)
+        logits2 = torch.zeros(1, 20, requires_grad=True)
+        
+        loss1 = loss_fn.focal_loss(logits1, torch.tensor([0]))  # Target class 0 (weight 2.0)
+        loss2 = loss_fn.focal_loss(logits2, torch.tensor([1]))  # Target class 1 (weight 0.5)
+        
+        loss1.backward()
+        loss2.backward()
+        
+        # Loss 1 should be larger than Loss 2 due to 2.0 vs 0.5 weight
+        assert loss1.item() > loss2.item()
+        assert logits1.grad[0, 0].abs() > logits2.grad[0, 1].abs()
 
 
 class TestDIoULoss:
