@@ -11,3 +11,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 9	d211455	0.594984	1.494727	10.84	KEEP	CIoU 2.5 + Ctr 1.2 + LR 2.8e-5 + Full Backbone + EMA
 10	26145ff	0.604840	1.462252	11.49	KEEP	Cosine LR 1.8e-5 + Mosaic p=0.6 + CIoU 2.5 + Full Backbone + EMA
 11	6989086	0.605729	1.489937	12.30	KEEP	Center Sampling (r=1.5) + CIoU 2.5 + Ctr 1.2 + Mosaic p=0.6 + EMA
+12	0bba10b	0.608772	1.415309	12.52	KEEP	Anneal LR 1.2e-5 + Center Sampling + CIoU 2.5 + Mosaic + EMA
