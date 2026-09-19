@@ -77,6 +77,7 @@ def run_experiment(
     use_coco_pretrained: bool = False,
     use_deformable: bool = False,
     use_mosaic: bool = False,
+    mosaic_prob: float = 0.5,
     lr: float = None,
     batch_size: int = None,
     model_config_kwargs: dict = None,
@@ -94,6 +95,7 @@ def run_experiment(
         use_coco_pretrained: Load COCO-pretrained weights if starting fresh
         use_deformable: Use deformable convs in detection head
         use_mosaic: Use 4-image Mosaic augmentation
+        mosaic_prob: Probability of applying Mosaic (default: 0.5)
         lr: Override learning rate
         batch_size: Override batch size
         model_config_kwargs: Optional kwargs for NovaDet model
@@ -104,7 +106,7 @@ def run_experiment(
     print(f"\n{'='*70}")
     print(f"AUTORESEARCH EXPERIMENT: {description}")
     print(f"Time Budget: {time_limit}s | Device: {device} | Eval batches: {eval_batches}")
-    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | Mosaic: {use_mosaic}")
+    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | Mosaic: {use_mosaic} (p={mosaic_prob})")
     print(f"{'='*70}\n")
     
     train_kwargs = train_config_kwargs or {}
@@ -151,6 +153,7 @@ def run_experiment(
         batch_size=train_cfg.batch_size,
         num_workers=2,
         use_mosaic=use_mosaic,
+        mosaic_prob=mosaic_prob,
     )
     val_loader = create_val_dataloader(
         image_size=train_cfg.image_size,
@@ -254,6 +257,7 @@ if __name__ == '__main__':
     parser.add_argument("--coco", action="store_true", help="Initialize from COCO pre-trained detection weights")
     parser.add_argument("--deformable", action="store_true", help="Use deformable convs in detection head")
     parser.add_argument("--mosaic", action="store_true", help="Use Mosaic 4-image data augmentation")
+    parser.add_argument("--mosaic-prob", type=float, default=0.5, help="Mosaic augmentation probability")
     parser.add_argument("--lr", type=float, default=None, help="Override learning rate")
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
     parser.add_argument("--focal-alpha", type=float, default=None, help="Override focal loss alpha")
@@ -288,6 +292,7 @@ if __name__ == '__main__':
         use_coco_pretrained=args.coco,
         use_deformable=args.deformable,
         use_mosaic=args.mosaic,
+        mosaic_prob=args.mosaic_prob,
         lr=args.lr,
         batch_size=args.batch_size,
         model_config_kwargs=model_kwargs if model_kwargs else None,
