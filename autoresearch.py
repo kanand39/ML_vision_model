@@ -128,6 +128,7 @@ def run_experiment(
     model_kwargs = model_config_kwargs or {}
     best_ckpt_path = CHECKPOINT_DIR / "novadet_best.pt"
     loaded_from_ckpt = False
+    requested_bb = model_kwargs.get('backbone_type', 'resnet50')
     
     if resume_from_best and best_ckpt_path.exists():
         try:
@@ -140,11 +141,18 @@ def run_experiment(
             ckpt_has_tal = any('gate_cls' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_task_aligned', ckpt_has_tal or use_task_aligned)
             
-            model = NovaDet(num_classes=20, **model_kwargs)
-            missing, unexpected = model.load_state_dict(ckpt['model_state_dict'], strict=False)
-            loaded_from_ckpt = True
-            ckpt_map = ckpt.get('metrics', {}).get('mAP', 'unknown')
-            print(f"✅ Successfully loaded checkpoint (mAP: {ckpt_map}, missing: {len(missing)}, unexpected: {len(unexpected)})")
+            ckpt_bb = ckpt.get('backbone_type', 'resnet50')
+            if requested_bb == ckpt_bb:
+                model = NovaDet(num_classes=20, **model_kwargs)
+                missing, unexpected = model.load_state_dict(ckpt['model_state_dict'], strict=False)
+                loaded_from_ckpt = True
+                ckpt_map = ckpt.get('metrics', {}).get('mAP', 'unknown')
+                print(f"✅ Successfully loaded checkpoint (mAP: {ckpt_map}, missing: {len(missing)}, unexpected: {len(unexpected)})")
+            else:
+                print(f"🔄 Switching backbone from {ckpt_bb} to {requested_bb}. Initializing new backbone and transferring neck/head weights...")
+                model = NovaDet(num_classes=20, **model_kwargs)
+                model.load_head_from_checkpoint(str(best_ckpt_path))
+                loaded_from_ckpt = True
         except Exception as e:
             print(f"Could not load best checkpoint ({e}), starting fresh.")
             model_kwargs.setdefault('use_deformable', use_deformable)
@@ -292,6 +300,9 @@ if __name__ == '__main__':
     parser.add_argument("--center-sampling-radius", type=float, default=None, help="FCOS center sampling radius (e.g. 1.5)")
     parser.add_argument("--score-thresh", type=float, default=0.05, help="Detection score threshold for evaluation (default: 0.05)")
     parser.add_argument("--ema", action="store_true", help="Use Exponential Moving Average (EMA) for model weights")
+    parser.add_argument("--backbone", type=str, default="resnet50", help="Backbone architecture ('resnet50', 'convnext_tiny')")
+    parser.add_argument("--atss", action="store_true", help="Use Adaptive Training Sample Selection (ATSS) dynamic assigner")
+    parser.add_argument("--pafpn", action="store_true", help="Use PANet bottom-up path aggregation network (PAFPN)")
     args = parser.parse_args()
     
     train_kwargs = {}
@@ -309,10 +320,16 @@ if __name__ == '__main__':
         train_kwargs['center_sampling_radius'] = args.center_sampling_radius
     if args.ema:
         train_kwargs['use_ema'] = True
+    if args.atss:
+        train_kwargs['use_atss'] = True
         
-    model_kwargs = {}
+    model_kwargs = {
+        'backbone_type': args.backbone,
+    }
     if args.freeze_stages is not None:
         model_kwargs['freeze_backbone_stages'] = args.freeze_stages
+    if args.pafpn:
+        model_kwargs['use_pafpn'] = True
         
     run_experiment(
         description=args.desc,
@@ -321,6 +338,7 @@ if __name__ == '__main__':
         resume_from_best=not args.fresh,
         use_coco_pretrained=args.coco,
         use_deformable=args.deformable,
+        use_pafpn=args.pafpn,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         score_threshold=args.score_thresh,

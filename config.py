@@ -86,6 +86,10 @@ class TrainConfig:
     # FCOS Center Sampling radius (0.0 = full box, 1.5 = center region)
     center_sampling_radius: float = 0.0
     
+    # ATSS (Adaptive Training Sample Selection)
+    use_atss: bool = False
+    atss_topk: int = 9
+    
     # Multi-scale training jitter
     multiscale_training: bool = False
     

@@ -115,3 +115,69 @@ class ResNetBackbone(nn.Module):
     def get_out_channels(self) -> list[int]:
         """Return output channels for C3, C4, C5."""
         return [self.OUT_CHANNELS['C3'], self.OUT_CHANNELS['C4'], self.OUT_CHANNELS['C5']]
+
+
+class ConvNeXtBackbone(nn.Module):
+    """
+    ConvNeXt-Tiny modern ConvNet backbone for multi-scale feature extraction.
+    
+    Features 7x7 depthwise convolutions, inverted bottlenecks, LayerNorm, and GELU.
+    Returns features at three scales:
+        - C3: stride 8,  channels 192
+        - C4: stride 16, channels 384
+        - C5: stride 32, channels 768
+    
+    Args:
+        pretrained: Use ImageNet-1K pretrained weights (default: True)
+        freeze_stages: Number of early stages to freeze (0-2, default: 1)
+    """
+    OUT_CHANNELS = {
+        'C3': 192,
+        'C4': 384,
+        'C5': 768,
+    }
+
+    def __init__(self, pretrained: bool = True, freeze_stages: int = 1):
+        super().__init__()
+        from torchvision.models import convnext_tiny, ConvNeXt_Tiny_Weights
+        weights = ConvNeXt_Tiny_Weights.IMAGENET1K_V1 if pretrained else None
+        model = convnext_tiny(weights=weights)
+
+        # Stage 0 (stem conv) and 1 (res block 0) -> C2 (stride 4, 96 ch)
+        self.stage0_1 = nn.Sequential(model.features[0], model.features[1])
+        # Stage 2 (downsample) and 3 (res block 1) -> C3 (stride 8, 192 ch)
+        self.stage2_3 = nn.Sequential(model.features[2], model.features[3])
+        # Stage 4 (downsample) and 5 (res block 2) -> C4 (stride 16, 384 ch)
+        self.stage4_5 = nn.Sequential(model.features[4], model.features[5])
+        # Stage 6 (downsample) and 7 (res block 3) -> C5 (stride 32, 768 ch)
+        self.stage6_7 = nn.Sequential(model.features[6], model.features[7])
+
+        self.freeze_stages = freeze_stages
+        if freeze_stages >= 1:
+            for p in self.stage0_1.parameters():
+                p.requires_grad = False
+        if freeze_stages >= 2:
+            for p in self.stage2_3.parameters():
+                p.requires_grad = False
+
+    def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        c2 = self.stage0_1(x)
+        c3 = self.stage2_3(c2)
+        c4 = self.stage4_5(c3)
+        c5 = self.stage6_7(c4)
+        return {'C3': c3, 'C4': c4, 'C5': c5}
+
+    def get_out_channels(self) -> list[int]:
+        return [self.OUT_CHANNELS['C3'], self.OUT_CHANNELS['C4'], self.OUT_CHANNELS['C5']]
+
+
+def build_backbone(backbone_type: str = 'resnet50', pretrained: bool = True, freeze_stages: int = 1) -> nn.Module:
+    """Factory function to build detection backbones."""
+    backbone_type = backbone_type.lower()
+    if backbone_type == 'resnet50':
+        return ResNetBackbone(pretrained=pretrained, freeze_bn=True, freeze_stages=freeze_stages)
+    elif backbone_type in ('convnext_tiny', 'convnext'):
+        return ConvNeXtBackbone(pretrained=pretrained, freeze_stages=freeze_stages)
+    else:
+        raise ValueError(f"Unknown backbone_type '{backbone_type}'. Supported: 'resnet50', 'convnext_tiny'")
+

@@ -42,3 +42,5 @@ experiment	commit	mAP	val_loss	fps	status	description
 40	70f25af	0.643768	1.434427	5.01	DISCARD	Full Backbone Unfreezing (Stage 0-4) + PAFPN + Overlapping Assignment + LR 3.5e-6 to 1e-7 + Res 576
 41	2d1b2b6	0.642544	1.378595	4.93	DISCARD	Class-Frequency Balanced Focal Loss (p=0.25) + PAFPN + Overlapping Assign + LR 6e-6 to 2e-7
 42	1b0f512	0.646312	1.434267	3.97	DISCARD	Deep Convergence Run (30 min / 1800s) + PAFPN + Overlapping Multi-Scale + Res 576
+43	2b8dcf8	0.639737	1.231825	3.63	DISCARD	ATSS Dynamic Sample Selection + PAFPN + Overlapping Multi-Scale + Res 576
+44	2b8dcf8	0.366597	1.596376	1.42	DISCARD	ConvNeXt-Tiny Modern Vision Backbone + PAFPN + Overlapping Multi-Scale + Res 576

@@ -9,34 +9,39 @@ import torch
 import torch.nn as nn
 from pathlib import Path
 
-from .backbone import ResNetBackbone
-from .fpn import FPN
-from .attention import MultiScaleAttention
-from .head import FCOSHead
-from .postprocess import postprocess_detections
+from novadet.backbone import ResNetBackbone, ConvNeXtBackbone, build_backbone
+from novadet.fpn import FPN
+from novadet.attention import MultiScaleAttention
+from novadet.head import FCOSHead
+from novadet.postprocess import postprocess_detections
 
 
-# FPN strides for each level P3-P7
+# FPN strides for P3, P4, P5, P6, P7
 FPN_STRIDES = [8, 16, 32, 64, 128]
 
 
 class NovaDet(nn.Module):
     """
-    NovaDet: Anchor-free object detection model.
+    NovaDet: Anchor-Free Vision Object Detector.
     
-    Architecture:
-        ResNet-50 Backbone → FPN (P3-P7) → CBAM Attention → FCOS Detection Head
+    Complete detection pipeline:
+        Backbone (ResNet-50 / ConvNeXt-Tiny) → FPN (P3-P7) → Attention → FCOS Head → Decoded Boxes
     
     Args:
-        num_classes: Number of object classes (default: 20 for VOC)
-        pretrained_backbone: Use ImageNet pretrained backbone (default: True)
-        fpn_channels: FPN output channels (default: 256)
-        freeze_backbone_stages: Stages to freeze in backbone (default: 1)
+        num_classes: Number of detection classes (default: 20 for VOC)
+        backbone_type: Backbone architecture ('resnet50' or 'convnext_tiny')
+        pretrained_backbone: Use ImageNet pretrained backbone
+        fpn_channels: Number of channels in FPN feature maps (default: 256)
+        freeze_backbone_stages: Number of early backbone stages to freeze (0-2)
+        use_deformable: Use deformable convs in detection head
+        use_pafpn: Use PANet bottom-up path aggregation network
+        use_task_aligned: Use task-aligned feature interaction in head
     """
     
     def __init__(
         self,
         num_classes: int = 20,
+        backbone_type: str = 'resnet50',
         pretrained_backbone: bool = True,
         fpn_channels: int = 256,
         freeze_backbone_stages: int = 1,
@@ -47,15 +52,16 @@ class NovaDet(nn.Module):
         super().__init__()
         
         self.num_classes = num_classes
+        self.backbone_type = backbone_type
         self.strides = FPN_STRIDES
         self.use_deformable = use_deformable
         self.use_pafpn = use_pafpn
         self.use_task_aligned = use_task_aligned
         
-        # Backbone: ResNet-50
-        self.backbone = ResNetBackbone(
+        # Backbone
+        self.backbone = build_backbone(
+            backbone_type=backbone_type,
             pretrained=pretrained_backbone,
-            freeze_bn=True,
             freeze_stages=freeze_backbone_stages,
         )
         
@@ -172,6 +178,7 @@ class NovaDet(nn.Module):
         checkpoint = {
             'model_state_dict': self.state_dict(),
             'num_classes': self.num_classes,
+            'backbone_type': getattr(self, 'backbone_type', 'resnet50'),
             'use_deformable': getattr(self, 'use_deformable', False),
             'use_pafpn': getattr(self, 'use_pafpn', False),
             'use_task_aligned': getattr(self, 'use_task_aligned', False),
@@ -185,18 +192,21 @@ class NovaDet(nn.Module):
         torch.save(checkpoint, path)
     
     @classmethod
-    def load_checkpoint(cls, path: str, device: str = 'cpu', num_classes: int = 20):
+    def load_checkpoint(cls, path: str, device: str = 'cpu', num_classes: int = 20, backbone_type: str = None):
         """Load model from checkpoint."""
         checkpoint = torch.load(path, map_location=device, weights_only=False)
         
         nc = checkpoint.get('num_classes', num_classes)
+        has_convnext = any('stage0_1' in k for k in checkpoint['model_state_dict'].keys())
+        default_bb = 'convnext_tiny' if has_convnext else 'resnet50'
+        bb_type = backbone_type or checkpoint.get('backbone_type', default_bb)
         has_deform = any('offset' in k for k in checkpoint['model_state_dict'].keys())
         use_deform = checkpoint.get('use_deformable', has_deform)
         has_pafpn = any('pafpn' in k or 'downsample_convs' in k for k in checkpoint['model_state_dict'].keys())
         use_pafpn = checkpoint.get('use_pafpn', has_pafpn)
         has_tal = any('gate_cls' in k for k in checkpoint['model_state_dict'].keys())
         use_tal = checkpoint.get('use_task_aligned', has_tal)
-        model = cls(num_classes=nc, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal)
         model.load_state_dict(checkpoint['model_state_dict'])
         model.to(device)
         
@@ -214,6 +224,19 @@ class NovaDet(nn.Module):
         print(f"Exported TorchScript model to {path}")
         return path
     
+    def load_head_from_checkpoint(self, checkpoint_path: str):
+        """Transfer trained neck, attention, and detection head weights from an existing checkpoint."""
+        ckpt = torch.load(checkpoint_path, map_location='cpu', weights_only=False)
+        src_state = ckpt['model_state_dict']
+        dst_state = self.state_dict()
+        loaded = 0
+        for k, v in src_state.items():
+            if k in dst_state and dst_state[k].shape == v.shape:
+                if not k.startswith('backbone.') and not k.startswith('fpn.lateral_convs.'):
+                    dst_state[k].copy_(v)
+                    loaded += 1
+        print(f"Loaded {loaded} neck/head parameter tensors from {checkpoint_path}")
+
     def load_coco_pretrained_weights(self):
         """
         Transfer pre-trained detection weights from torchvision FCOS ResNet-50 FPN.

@@ -171,6 +171,134 @@ class FCOSTargetAssigner:
         )
 
 
+class ATSSAssigner:
+    """
+    Adaptive Training Sample Selection (ATSS) Assigner.
+    
+    Dynamically assigns positive points based on candidate IoU statistics (mean + std)
+    rather than fixed spatial size cutoffs, dramatically improving AP on challenging
+    and elongated categories.
+    """
+    def __init__(self, strides: list[int], topk: int = 9, num_classes: int = 20, scale: float = 4.0):
+        self.strides = strides
+        self.topk = topk
+        self.num_classes = num_classes
+        self.scale = scale
+
+    def assign(
+        self,
+        points_per_level: list[torch.Tensor],
+        gt_boxes: torch.Tensor,
+        gt_labels: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        device = gt_boxes.device if gt_boxes.shape[0] > 0 else points_per_level[0].device
+        num_gt = gt_boxes.shape[0]
+        all_points = torch.cat(points_per_level, dim=0)
+        total_points = all_points.shape[0]
+
+        cls_targets = torch.zeros(total_points, dtype=torch.long, device=device)
+        reg_targets = torch.zeros(total_points, 4, dtype=torch.float32, device=device)
+        ctr_targets = torch.zeros(total_points, dtype=torch.float32, device=device)
+
+        if num_gt == 0:
+            return cls_targets, reg_targets, ctr_targets
+
+        gt_cx = (gt_boxes[:, 0] + gt_boxes[:, 2]) / 2.0
+        gt_cy = (gt_boxes[:, 1] + gt_boxes[:, 3]) / 2.0
+
+        candidate_indices_list = []
+        start_idx = 0
+        for l_idx, (stride, pts) in enumerate(zip(self.strides, points_per_level)):
+            nl = pts.shape[0]
+            dx = pts[:, 0].unsqueeze(1) - gt_cx.unsqueeze(0)
+            dy = pts[:, 1].unsqueeze(1) - gt_cy.unsqueeze(0)
+            dist = torch.sqrt(dx * dx + dy * dy)
+            k = min(self.topk, nl)
+            _, topk_idx = dist.topk(k, dim=0, largest=False)
+            candidate_indices_list.append(topk_idx + start_idx)
+            start_idx += nl
+
+        candidates = torch.cat(candidate_indices_list, dim=0)  # (k*L, M)
+
+        # Build canonical bounding boxes for all points based on stride
+        pt_levels = []
+        for l_idx, (stride, pts) in enumerate(zip(self.strides, points_per_level)):
+            pt_levels.append(torch.full((pts.shape[0],), stride, dtype=torch.float32, device=device))
+        pt_strides = torch.cat(pt_levels, dim=0)
+        half_w = pt_strides * self.scale / 2.0
+        anchor_boxes = torch.stack([
+            all_points[:, 0] - half_w,
+            all_points[:, 1] - half_w,
+            all_points[:, 0] + half_w,
+            all_points[:, 1] + half_w,
+        ], dim=1)
+
+        cand_anchors = anchor_boxes[candidates]  # (k*L, M, 4)
+
+        # Compute candidate IoUs
+        a1 = (cand_anchors[:, :, 2] - cand_anchors[:, :, 0]) * (cand_anchors[:, :, 3] - cand_anchors[:, :, 1])
+        a2 = (gt_boxes[:, 2] - gt_boxes[:, 0]) * (gt_boxes[:, 3] - gt_boxes[:, 1]).unsqueeze(0)
+        ix1 = torch.max(cand_anchors[:, :, 0], gt_boxes[:, 0].unsqueeze(0))
+        iy1 = torch.max(cand_anchors[:, :, 1], gt_boxes[:, 1].unsqueeze(0))
+        ix2 = torch.min(cand_anchors[:, :, 2], gt_boxes[:, 2].unsqueeze(0))
+        iy2 = torch.min(cand_anchors[:, :, 3], gt_boxes[:, 3].unsqueeze(0))
+        inter = (ix2 - ix1).clamp(min=0) * (iy2 - iy1).clamp(min=0)
+        union = a1 + a2 - inter
+        cand_ious = inter / (union + 1e-7)
+
+        iou_mean = cand_ious.mean(dim=0)
+        iou_std = cand_ious.std(dim=0)
+        iou_thresh = iou_mean + iou_std
+
+        # Center inside GT box check
+        cand_pts = all_points[candidates]
+        l = cand_pts[:, :, 0] - gt_boxes[:, 0].unsqueeze(0)
+        t = cand_pts[:, :, 1] - gt_boxes[:, 1].unsqueeze(0)
+        r = gt_boxes[:, 2].unsqueeze(0) - cand_pts[:, :, 0]
+        b = gt_boxes[:, 3].unsqueeze(0) - cand_pts[:, :, 1]
+        inside = (l > 0) & (t > 0) & (r > 0) & (b > 0)
+
+        is_pos = (cand_ious >= iou_thresh.unsqueeze(0)) & inside
+
+        # Resolve multiple GT assignments per candidate by maximum IoU
+        point_best_iou = torch.zeros(total_points, device=device)
+        point_assigned_gt = torch.full((total_points,), -1, dtype=torch.long, device=device)
+
+        for m in range(num_gt):
+            pos_mask_m = is_pos[:, m]
+            if pos_mask_m.sum() == 0:
+                continue
+            cand_idx = candidates[pos_mask_m, m]
+            cand_iou_vals = cand_ious[pos_mask_m, m]
+            better = cand_iou_vals > point_best_iou[cand_idx]
+            update_idx = cand_idx[better]
+            point_best_iou[update_idx] = cand_iou_vals[better]
+            point_assigned_gt[update_idx] = m
+
+        fg_mask = point_assigned_gt >= 0
+        if fg_mask.sum() > 0:
+            fg_indices = fg_mask.nonzero(as_tuple=True)[0]
+            fg_gt_idx = point_assigned_gt[fg_mask]
+            cls_targets[fg_indices] = gt_labels[fg_gt_idx]
+
+            fg_pts = all_points[fg_indices]
+            fg_gts = gt_boxes[fg_gt_idx]
+
+            l = fg_pts[:, 0] - fg_gts[:, 0]
+            t = fg_pts[:, 1] - fg_gts[:, 1]
+            r = fg_gts[:, 2] - fg_pts[:, 0]
+            b = fg_gts[:, 3] - fg_pts[:, 1]
+            reg_targets[fg_indices] = torch.stack([l, t, r, b], dim=1)
+
+            ctr = torch.sqrt(
+                (torch.min(l, r) / torch.max(l, r).clamp(min=1e-6)) *
+                (torch.min(t, b) / torch.max(t, b).clamp(min=1e-6))
+            )
+            ctr_targets[fg_indices] = ctr
+
+        return cls_targets, reg_targets, ctr_targets
+
+
 class Trainer:
     """
     Time-limited training engine for NovaDet.
@@ -228,13 +356,20 @@ class Trainer:
             eta_min=self.config.cosine_min_lr,
         )
         
-        # Target assigner
-        self.target_assigner = FCOSTargetAssigner(
-            strides=FPN_STRIDES,
-            object_sizes=self.config.object_sizes_of_interest,
-            num_classes=ModelConfig().num_classes,
-            center_sampling_radius=getattr(self.config, 'center_sampling_radius', 0.0),
-        )
+        # Target assigner (FCOS or ATSS)
+        if getattr(self.config, 'use_atss', False):
+            self.target_assigner = ATSSAssigner(
+                strides=FPN_STRIDES,
+                topk=getattr(self.config, 'atss_topk', 9),
+                num_classes=ModelConfig().num_classes,
+            )
+        else:
+            self.target_assigner = FCOSTargetAssigner(
+                strides=FPN_STRIDES,
+                object_sizes=self.config.object_sizes_of_interest,
+                num_classes=ModelConfig().num_classes,
+                center_sampling_radius=getattr(self.config, 'center_sampling_radius', 0.0),
+            )
         
         # Model EMA
         self.use_ema = getattr(self.config, 'use_ema', False)

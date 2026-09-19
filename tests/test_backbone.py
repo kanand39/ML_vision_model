@@ -57,3 +57,28 @@ class TestResNetBackbone:
             assert features['C3'].shape[2] == size // 8
             assert features['C4'].shape[2] == size // 16
             assert features['C5'].shape[2] == size // 32
+
+
+class TestConvNeXtBackbone:
+    def test_output_shapes(self):
+        """Verify ConvNeXt produces correct multi-scale feature shapes."""
+        from novadet.backbone import ConvNeXtBackbone
+        backbone = ConvNeXtBackbone(pretrained=False, freeze_stages=0)
+        x = torch.randn(2, 3, 512, 512)
+        features = backbone(x)
+        
+        assert 'C3' in features
+        assert 'C4' in features
+        assert 'C5' in features
+        
+        assert features['C3'].shape == (2, 192, 64, 64)
+        assert features['C4'].shape == (2, 384, 32, 32)
+        assert features['C5'].shape == (2, 768, 16, 16)
+
+    def test_get_out_channels(self):
+        """Verify channel dimensions for ConvNeXt."""
+        from novadet.backbone import ConvNeXtBackbone
+        backbone = ConvNeXtBackbone(pretrained=False)
+        channels = backbone.get_out_channels()
+        assert channels == [192, 384, 768]
+
