@@ -15,3 +15,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 13	f23d41f	0.621863	1.506043	10.37	KEEP	Res 576x576 + Center Sampling + CIoU 2.5 + Mosaic p=0.6 + EMA
 14	be0743d	0.619180	1.847104	9.65	DISCARD	Native Res 640x640 + Batch 6 + LR 8e-6 + Center Sampling + EMA
 15	be0743d	0.625867	1.455061	3.95	KEEP	Geometric Mean Sqrt(Cls*Ctr) + Res 576 + Batch 8 + LR 6e-6 + EMA
+16	5b8b278	0.629273	1.293967	6.50	KEEP	Calibrated ScoreThresh 0.08 + Res 576 + Batch 8 + LR 5e-6 + EMA
