@@ -128,55 +128,33 @@ def plot_autoresearch_progress(
                 zorder=5,
             )
     
-    # Plot 30-minute deep convergence runs in purple (independent target benchmark)
+    # Plot 30-minute deep convergence runs in purple (same size point as kept, unconnected)
     if len(deep_runs) > 0:
         ax.scatter(
             deep_runs.index,
             deep_runs[metric_name],
-            color='#8E24AA',
-            edgecolors='#4A148C',
-            linewidths=3.0,
-            s=260,
-            marker='D',
-            label='30-min Deep Target (0.6509 mAP)',
-            zorder=8,
+            color='#9b59b6',
+            edgecolors='#5b2c6f',
+            linewidths=1.5,
+            s=70,
+            marker='o',
+            label='30-min Deep Run',
+            zorder=6,
         )
         for idx, row in deep_runs.iterrows():
             val = row[metric_name]
-            # Bold dashed purple horizontal guideline showing benchmark target level
-            ax.axhline(
-                y=val,
-                color='#8E24AA',
-                linestyle='--',
-                linewidth=2.0,
-                alpha=0.85,
-                zorder=3,
-                label='30-min Target Frontier',
-            )
-            # Prominent purple callout badge positioned cleanly inside the plot
             ax.annotate(
-                f"TARGET: {val:.4f} mAP (30-min Deep Run)",
+                f"30-min Deep Run ({val:.4f})",
                 xy=(idx, val),
-                xytext=(-20, 24),
+                xytext=(6, 10),
                 textcoords="offset points",
-                fontsize=10,
-                fontweight='bold',
-                color='#ffffff',
-                ha='right',
+                fontsize=8,
+                color='#5b2c6f',
+                rotation=30,
+                rotation_mode='anchor',
                 va='bottom',
-                bbox=dict(
-                    boxstyle='round,pad=0.5',
-                    facecolor='#7B1FA2',
-                    edgecolor='#4A148C',
-                    linewidth=2.0,
-                    alpha=0.98,
-                ),
-                arrowprops=dict(
-                    arrowstyle='->',
-                    color='#7B1FA2',
-                    lw=2.0,
-                ),
-                zorder=9,
+                ha='left',
+                zorder=6,
             )
     
     # Axis limits with generous margins so markers and labels are never clipped
