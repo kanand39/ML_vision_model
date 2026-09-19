@@ -207,7 +207,22 @@ class NovaDet(nn.Module):
         has_tal = any('gate_cls' in k for k in checkpoint['model_state_dict'].keys())
         use_tal = checkpoint.get('use_task_aligned', has_tal)
         model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal)
-        model.load_state_dict(checkpoint['model_state_dict'])
+        try:
+            model.load_state_dict(checkpoint['model_state_dict'], strict=True)
+        except Exception:
+            src_state = checkpoint['model_state_dict']
+            dst_state = model.state_dict()
+            for k, v in src_state.items():
+                if k in dst_state and dst_state[k].shape == v.shape:
+                    dst_state[k].copy_(v)
+                elif 'cls_tower.9.' in k:
+                    new_k = k.replace('cls_tower.9.', 'cls_tower.9.dcn.')
+                    if new_k in dst_state and dst_state[new_k].shape == v.shape:
+                        dst_state[new_k].copy_(v)
+                elif 'reg_tower.9.' in k:
+                    new_k = k.replace('reg_tower.9.', 'reg_tower.9.dcn.')
+                    if new_k in dst_state and dst_state[new_k].shape == v.shape:
+                        dst_state[new_k].copy_(v)
         model.to(device)
         
         return model, checkpoint
