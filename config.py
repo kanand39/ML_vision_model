@@ -45,6 +45,8 @@ class ModelConfig:
     head_num_convs: int = 4
     # FPN strides for P3-P7
     strides: list[int] = field(default_factory=lambda: [8, 16, 32, 64, 128])
+    use_deformable: bool = False
+    use_pafpn: bool = False
 
 
 # ─── Training ────────────────────────────────────────────────────────────────

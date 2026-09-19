@@ -41,12 +41,14 @@ class NovaDet(nn.Module):
         fpn_channels: int = 256,
         freeze_backbone_stages: int = 1,
         use_deformable: bool = False,
+        use_pafpn: bool = False,
     ):
         super().__init__()
         
         self.num_classes = num_classes
         self.strides = FPN_STRIDES
         self.use_deformable = use_deformable
+        self.use_pafpn = use_pafpn
         
         # Backbone: ResNet-50
         self.backbone = ResNetBackbone(
@@ -55,12 +57,13 @@ class NovaDet(nn.Module):
             freeze_stages=freeze_backbone_stages,
         )
         
-        # FPN: C3-C5 → P3-P7
+        # FPN: C3-C5 → P3-P7 (with optional bottom-up PANet pathway)
         backbone_channels = self.backbone.get_out_channels()
         self.fpn = FPN(
             in_channels_list=backbone_channels,
             out_channels=fpn_channels,
             extra_levels=2,
+            use_pafpn=use_pafpn,
         )
         
         num_levels = self.fpn.get_num_levels()
@@ -167,6 +170,7 @@ class NovaDet(nn.Module):
             'model_state_dict': self.state_dict(),
             'num_classes': self.num_classes,
             'use_deformable': getattr(self, 'use_deformable', False),
+            'use_pafpn': getattr(self, 'use_pafpn', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -184,7 +188,9 @@ class NovaDet(nn.Module):
         nc = checkpoint.get('num_classes', num_classes)
         has_deform = any('offset' in k for k in checkpoint['model_state_dict'].keys())
         use_deform = checkpoint.get('use_deformable', has_deform)
-        model = cls(num_classes=nc, pretrained_backbone=False, use_deformable=use_deform)
+        has_pafpn = any('pafpn' in k or 'downsample_convs' in k for k in checkpoint['model_state_dict'].keys())
+        use_pafpn = checkpoint.get('use_pafpn', has_pafpn)
+        model = cls(num_classes=nc, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn)
         model.load_state_dict(checkpoint['model_state_dict'])
         model.to(device)
         

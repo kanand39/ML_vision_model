@@ -32,11 +32,13 @@ class FPN(nn.Module):
         in_channels_list: list[int],
         out_channels: int = 256,
         extra_levels: int = 2,
+        use_pafpn: bool = False,
     ):
         super().__init__()
         
         self.out_channels = out_channels
         self.extra_levels = extra_levels
+        self.use_pafpn = use_pafpn
         
         # Lateral connections (1x1 convolutions)
         self.lateral_convs = nn.ModuleList()
@@ -65,6 +67,27 @@ class FPN(nn.Module):
                 nn.Conv2d(in_ch, out_channels, kernel_size=3, stride=2, padding=1)
             )
         
+        # Bottom-up PANet pathway (P3 -> P4 -> P5 -> P6 -> P7)
+        num_total_levels = len(in_channels_list) + extra_levels
+        if use_pafpn:
+            self.downsample_convs = nn.ModuleList([
+                nn.Conv2d(out_channels, out_channels, kernel_size=3, stride=2, padding=1)
+                for _ in range(num_total_levels - 1)
+            ])
+            self.pafpn_convs = nn.ModuleList([
+                nn.Sequential(
+                    nn.Conv2d(out_channels, out_channels, kernel_size=3, padding=1, bias=False),
+                    nn.GroupNorm(32, out_channels),
+                    nn.ReLU(inplace=True),
+                )
+                for _ in range(num_total_levels - 1)
+            ])
+            # Learnable residual scale initialized to 0.0 for seamless transfer
+            self.gammas = nn.ParameterList([
+                nn.Parameter(torch.zeros(1))
+                for _ in range(num_total_levels - 1)
+            ])
+        
         self._init_weights()
     
     def _init_weights(self):
@@ -83,7 +106,7 @@ class FPN(nn.Module):
             features: Dict with 'C3', 'C4', 'C5' from backbone
             
         Returns:
-            List of feature tensors [P3, P4, P5, P6, P7]
+            List of feature tensors [P3, P4, P5, P6, P7] (or [N3, N4, N5, N6, N7] if use_pafpn=True)
         """
         # Extract features in order
         feature_list = [features['C3'], features['C4'], features['C5']]
@@ -119,7 +142,18 @@ class FPN(nn.Module):
                 extra_out = extra_conv(F.relu(outputs[-1]))
             outputs.append(extra_out)
         
-        return outputs  # [P3, P4, P5, P6, P7]
+        if not self.use_pafpn:
+            return outputs  # [P3, P4, P5, P6, P7]
+        
+        # Bottom-up PANet pathway: propagate fine localization features up
+        pafpn_outputs = [outputs[0]]
+        for i in range(1, len(outputs)):
+            downsampled = self.downsample_convs[i - 1](pafpn_outputs[-1])
+            fused = self.pafpn_convs[i - 1](outputs[i] + downsampled)
+            n_i = outputs[i] + self.gammas[i - 1] * fused
+            pafpn_outputs.append(n_i)
+        
+        return pafpn_outputs
     
     def get_out_channels(self) -> int:
         """Return output channels (same for all levels)."""

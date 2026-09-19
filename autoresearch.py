@@ -79,6 +79,7 @@ def run_experiment(
     resume_from_best: bool = True,
     use_coco_pretrained: bool = False,
     use_deformable: bool = False,
+    use_pafpn: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     score_threshold: float = 0.05,
@@ -98,6 +99,7 @@ def run_experiment(
         resume_from_best: If True, resumes from checkpoints/novadet_best.pt if available
         use_coco_pretrained: Load COCO-pretrained weights if starting fresh
         use_deformable: Use deformable convs in detection head
+        use_pafpn: Use PANet bottom-up path aggregation network
         use_mosaic: Use 4-image Mosaic augmentation
         mosaic_prob: Probability of applying Mosaic (default: 0.5)
         lr: Override learning rate
@@ -110,7 +112,7 @@ def run_experiment(
     print(f"\n{'='*70}")
     print(f"AUTORESEARCH EXPERIMENT: {description}")
     print(f"Time Budget: {time_limit}s | Device: {device} | Eval batches: {eval_batches}")
-    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | Mosaic: {use_mosaic} (p={mosaic_prob})")
+    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | PAFPN: {use_pafpn} | Mosaic: {use_mosaic} (p={mosaic_prob})")
     print(f"{'='*70}\n")
     
     train_kwargs = train_config_kwargs or {}
@@ -122,6 +124,8 @@ def run_experiment(
     
     # Initialize model
     model_kwargs = model_config_kwargs or {}
+    if 'use_pafpn' not in model_kwargs:
+        model_kwargs['use_pafpn'] = use_pafpn
     best_ckpt_path = CHECKPOINT_DIR / "novadet_best.pt"
     loaded_from_ckpt = False
     
