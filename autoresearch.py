@@ -80,6 +80,7 @@ def run_experiment(
     use_coco_pretrained: bool = False,
     use_deformable: bool = False,
     use_pafpn: bool = False,
+    use_task_aligned: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     score_threshold: float = 0.05,
@@ -100,6 +101,7 @@ def run_experiment(
         use_coco_pretrained: Load COCO-pretrained weights if starting fresh
         use_deformable: Use deformable convs in detection head
         use_pafpn: Use PANet bottom-up path aggregation network
+        use_task_aligned: Use cross-task feature interaction in detection head
         use_mosaic: Use 4-image Mosaic augmentation
         mosaic_prob: Probability of applying Mosaic (default: 0.5)
         lr: Override learning rate
@@ -112,7 +114,7 @@ def run_experiment(
     print(f"\n{'='*70}")
     print(f"AUTORESEARCH EXPERIMENT: {description}")
     print(f"Time Budget: {time_limit}s | Device: {device} | Eval batches: {eval_batches}")
-    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | PAFPN: {use_pafpn} | Mosaic: {use_mosaic} (p={mosaic_prob})")
+    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | PAFPN: {use_pafpn} | TAL: {use_task_aligned} | Mosaic: {use_mosaic} (p={mosaic_prob})")
     print(f"{'='*70}\n")
     
     train_kwargs = train_config_kwargs or {}
@@ -124,8 +126,6 @@ def run_experiment(
     
     # Initialize model
     model_kwargs = model_config_kwargs or {}
-    if 'use_pafpn' not in model_kwargs:
-        model_kwargs['use_pafpn'] = use_pafpn
     best_ckpt_path = CHECKPOINT_DIR / "novadet_best.pt"
     loaded_from_ckpt = False
     
@@ -134,7 +134,12 @@ def run_experiment(
             print(f"Resuming weights from best checkpoint: {best_ckpt_path}")
             ckpt = torch.load(str(best_ckpt_path), map_location=device, weights_only=False)
             ckpt_has_deform = any('offset_conv' in k for k in ckpt['model_state_dict'].keys())
-            model_kwargs['use_deformable'] = ckpt_has_deform
+            model_kwargs.setdefault('use_deformable', ckpt_has_deform or use_deformable)
+            ckpt_has_pafpn = any('pafpn' in k or 'downsample_convs' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_pafpn', ckpt_has_pafpn or use_pafpn)
+            ckpt_has_tal = any('gate_cls' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_task_aligned', ckpt_has_tal or use_task_aligned)
+            
             model = NovaDet(num_classes=20, **model_kwargs)
             missing, unexpected = model.load_state_dict(ckpt['model_state_dict'], strict=False)
             loaded_from_ckpt = True
@@ -142,10 +147,14 @@ def run_experiment(
             print(f"✅ Successfully loaded checkpoint (mAP: {ckpt_map}, missing: {len(missing)}, unexpected: {len(unexpected)})")
         except Exception as e:
             print(f"Could not load best checkpoint ({e}), starting fresh.")
-            model_kwargs['use_deformable'] = use_deformable
+            model_kwargs.setdefault('use_deformable', use_deformable)
+            model_kwargs.setdefault('use_pafpn', use_pafpn)
+            model_kwargs.setdefault('use_task_aligned', use_task_aligned)
             model = NovaDet(num_classes=20, **model_kwargs)
     else:
-        model_kwargs['use_deformable'] = use_deformable
+        model_kwargs.setdefault('use_deformable', use_deformable)
+        model_kwargs.setdefault('use_pafpn', use_pafpn)
+        model_kwargs.setdefault('use_task_aligned', use_task_aligned)
         model = NovaDet(num_classes=20, **model_kwargs)
             
     if not loaded_from_ckpt and use_coco_pretrained:

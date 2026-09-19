@@ -42,6 +42,7 @@ class NovaDet(nn.Module):
         freeze_backbone_stages: int = 1,
         use_deformable: bool = False,
         use_pafpn: bool = False,
+        use_task_aligned: bool = False,
     ):
         super().__init__()
         
@@ -49,6 +50,7 @@ class NovaDet(nn.Module):
         self.strides = FPN_STRIDES
         self.use_deformable = use_deformable
         self.use_pafpn = use_pafpn
+        self.use_task_aligned = use_task_aligned
         
         # Backbone: ResNet-50
         self.backbone = ResNetBackbone(
@@ -81,6 +83,7 @@ class NovaDet(nn.Module):
             num_convs=4,
             num_levels=num_levels,
             use_deformable=use_deformable,
+            use_task_aligned=use_task_aligned,
         )
     
     def forward(self, images: torch.Tensor) -> dict[str, list[torch.Tensor]]:
@@ -171,6 +174,7 @@ class NovaDet(nn.Module):
             'num_classes': self.num_classes,
             'use_deformable': getattr(self, 'use_deformable', False),
             'use_pafpn': getattr(self, 'use_pafpn', False),
+            'use_task_aligned': getattr(self, 'use_task_aligned', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -190,7 +194,9 @@ class NovaDet(nn.Module):
         use_deform = checkpoint.get('use_deformable', has_deform)
         has_pafpn = any('pafpn' in k or 'downsample_convs' in k for k in checkpoint['model_state_dict'].keys())
         use_pafpn = checkpoint.get('use_pafpn', has_pafpn)
-        model = cls(num_classes=nc, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn)
+        has_tal = any('gate_cls' in k for k in checkpoint['model_state_dict'].keys())
+        use_tal = checkpoint.get('use_task_aligned', has_tal)
+        model = cls(num_classes=nc, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal)
         model.load_state_dict(checkpoint['model_state_dict'])
         model.to(device)
         

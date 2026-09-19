@@ -63,6 +63,37 @@ class TestFCOSHead:
         for p in head.parameters():
             if p.requires_grad and p.grad is not None:
                 assert not torch.isnan(p.grad).any()
+    
+    def test_task_aligned_head(self):
+        """Task-Aligned Head should produce valid shapes and match baseline at alpha=0."""
+        head_base = FCOSHead(in_channels=256, num_classes=20, num_levels=2, use_task_aligned=False)
+        head_tal = FCOSHead(in_channels=256, num_classes=20, num_levels=2, use_task_aligned=True)
+        head_tal.load_state_dict(head_base.state_dict(), strict=False)
+        
+        features = [torch.randn(2, 256, 16, 16), torch.randn(2, 256, 8, 8)]
+        
+        head_base.eval()
+        head_tal.eval()
+        with torch.no_grad():
+            out_base = head_base(features)
+            out_tal = head_tal(features)
+        
+        # Exact mathematical identity at step 0 (alpha=0)
+        for k in ['cls_logits', 'bbox_pred', 'centerness']:
+            for b_out, t_out in zip(out_base[k], out_tal[k]):
+                assert torch.allclose(b_out, t_out, atol=1e-6), f"Mismatch in {k} at alpha=0"
+        
+        # Test backward gradient flow through interaction gates
+        head_tal.train()
+        features_grad = [f.clone().requires_grad_(True) for f in features]
+        train_out = head_tal(features_grad)
+        loss = train_out['cls_logits'][0].sum() + train_out['bbox_pred'][0].sum()
+        loss.backward()
+        
+        assert head_tal.alpha_cls.grad is not None
+        assert head_tal.alpha_reg.grad is not None
+        for p in head_tal.gate_cls.parameters():
+            assert p.grad is not None
 
 
 class TestScaleLayer:

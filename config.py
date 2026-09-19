@@ -47,6 +47,7 @@ class ModelConfig:
     strides: list[int] = field(default_factory=lambda: [8, 16, 32, 64, 128])
     use_deformable: bool = False
     use_pafpn: bool = False
+    use_task_aligned: bool = False
 
 
 # ─── Training ────────────────────────────────────────────────────────────────

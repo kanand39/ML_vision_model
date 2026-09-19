@@ -62,10 +62,12 @@ class FCOSHead(nn.Module):
         num_levels: int = 5,
         strides: tuple = (8, 16, 32, 64, 128),
         use_deformable: bool = False,
+        use_task_aligned: bool = False,
     ):
         super().__init__()
         self.strides = strides
         self.use_deformable = use_deformable
+        self.use_task_aligned = use_task_aligned
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -95,6 +97,20 @@ class FCOSHead(nn.Module):
                 reg_tower.append(nn.GroupNorm(32, in_channels))
                 reg_tower.append(nn.ReLU(inplace=True))
         self.reg_tower = nn.Sequential(*reg_tower)
+        
+        # Cross-task interaction gates (TOOD / TAL style)
+        if use_task_aligned:
+            self.gate_cls = nn.Sequential(
+                nn.Conv2d(in_channels, in_channels, kernel_size=1),
+                nn.Sigmoid(),
+            )
+            self.gate_reg = nn.Sequential(
+                nn.Conv2d(in_channels, in_channels, kernel_size=1),
+                nn.Sigmoid(),
+            )
+            # Zero-initialized residual scales for seamless checkpoint transfer
+            self.alpha_cls = nn.Parameter(torch.zeros(1))
+            self.alpha_reg = nn.Parameter(torch.zeros(1))
         
         # Prediction heads
         self.cls_logits = nn.Conv2d(in_channels, num_classes, kernel_size=3, padding=1)
@@ -150,6 +166,13 @@ class FCOSHead(nn.Module):
             # Shared towers
             cls_feat = self.cls_tower(feature)
             reg_feat = self.reg_tower(feature)
+            
+            # Cross-task feature interaction
+            if self.use_task_aligned:
+                cls_gate = self.gate_cls(reg_feat)
+                reg_gate = self.gate_reg(cls_feat)
+                cls_feat = cls_feat + self.alpha_cls * (cls_feat * cls_gate)
+                reg_feat = reg_feat + self.alpha_reg * (reg_feat * reg_gate)
             
             # Predictions
             cls_logits.append(self.cls_logits(cls_feat))
