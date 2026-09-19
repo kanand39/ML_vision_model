@@ -26,3 +26,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 24	70cebc9	0.641531	1.418268	5.68	KEEP	Deep Anneal in New Basin (lr 8e-6) + Aspect-Preserving Mosaic + Res 576 + EMA
 25	fd71152	0.645035	1.257454	6.07	KEEP	Fine Polyak Anneal (lr 4e-6, EMA 0.997) + Aspect-Preserving Mosaic + Res 576
 26	077366e	0.644821	1.348840	5.72	DISCARD	Ultra-Fine Polish Anneal (lr 2e-6, EMA 0.998) + Aspect-Preserving Mosaic + Res 576
+27	2f877f6	0.640643	1.388113	6.25	DISCARD	Enhanced Aspect-Preserving Mosaic (p=0.7) + Polyak EMA (0.996) + LR 3.5e-6 + Res 576
