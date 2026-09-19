@@ -81,9 +81,10 @@ class Evaluator:
         device: Evaluation device
     """
     
-    def __init__(self, num_classes: int = 20, iou_threshold: float = 0.5, device: str = None):
+    def __init__(self, num_classes: int = 20, iou_threshold: float = 0.5, score_threshold: float = 0.05, device: str = None):
         self.num_classes = num_classes
         self.iou_threshold = iou_threshold
+        self.score_threshold = score_threshold
         self.device = device or get_device()
         self.class_names = VOC_CLASSES
     
@@ -122,7 +123,7 @@ class Evaluator:
             detections = model.predict(
                 images,
                 image_sizes=image_sizes,
-                score_threshold=0.01,
+                score_threshold=self.score_threshold,
                 nms_threshold=0.5,
             )
             total_time += time.time() - start

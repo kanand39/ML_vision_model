@@ -3,3 +3,5 @@ experiment	commit	mAP	val_loss	fps	status	description
 1	2b9f67c	0.201428	1.587185	3.60	KEEP	COCO pre-trained init + CIoU loss
 2	cb42d5d	0.235827	1.604182	3.45	KEEP	DCNv2 in head + lr 1.5e-4
 3	e690b9e	0.391473	1.448367	3.16	KEEP	Mosaic Augmentation p=0.4 + DCNv2
+4	bf49772	0.366412	1.667581	0.23	DISCARD	Focal Loss (a=0.30, g=1.8) + Mosaic + DCNv2
+5	bf49772	0.461744	1.184014	9.72	KEEP	Fine-tune LR 8e-5 + Mosaic + DCNv2 + ScoreThresh 0.05

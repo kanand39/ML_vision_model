@@ -243,8 +243,16 @@ if __name__ == '__main__':
     parser.add_argument("--mosaic", action="store_true", help="Use Mosaic 4-image data augmentation")
     parser.add_argument("--lr", type=float, default=None, help="Override learning rate")
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
+    parser.add_argument("--focal-alpha", type=float, default=None, help="Override focal loss alpha")
+    parser.add_argument("--focal-gamma", type=float, default=None, help="Override focal loss gamma")
     args = parser.parse_args()
     
+    train_kwargs = {}
+    if args.focal_alpha is not None:
+        train_kwargs['focal_alpha'] = args.focal_alpha
+    if args.focal_gamma is not None:
+        train_kwargs['focal_gamma'] = args.focal_gamma
+        
     run_experiment(
         description=args.desc,
         time_limit=args.time_limit,
@@ -255,4 +263,6 @@ if __name__ == '__main__':
         use_mosaic=args.mosaic,
         lr=args.lr,
         batch_size=args.batch_size,
+        train_config_kwargs=train_kwargs if train_kwargs else None,
     )
+
