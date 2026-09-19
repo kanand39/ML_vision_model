@@ -33,3 +33,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 31	dd3b855	0.639727	1.295045	5.53	DISCARD	Fine Per-Batch Cosine Polish (4.5e-6 to 2e-7) + Calibrated Loss (ctr=1.0) + EMA 0.997 + Res 576
 32	631f5cd	0.641536	1.314401	5.54	DISCARD	Warmup Cosine Restart (1.6e-5, 30-step warmup) + Polyak EMA (0.996) + Res 576
 33	dccb4b0	0.642513	1.340025	3.68	DISCARD	Multi-Scale Training (512-608) + Warmup Cosine Decay (5e-6 to 2e-7) + EMA 0.997
+34	b167325	0.640592	1.399310	5.98	DISCARD	Boosted Cls Gradient (cls_weight=2.0, reg=2.5, ctr=1.0) + Warmup Cosine (6e-6 to 2e-7) + Res 576
