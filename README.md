@@ -52,26 +52,56 @@ Input Image (512×512)
 | **Anchor-Free** | No hand-designed anchor boxes — learns to predict directly from feature maps |
 | **Multi-Scale Attention** | CBAM attention at each FPN level focuses on discriminative regions |
 | **Centerness Scoring** | Suppresses low-quality detections at object boundaries |
-| **Modern Losses** | Focal Loss (class imbalance) + GIoU Loss (better box regression gradients) |
-| **Learnable Scales** | Per-FPN-level scale parameters for box regression |
+| **Anchor-Free** | No hand-designed anchor boxes — predicts directly from feature map grid points |
+| **Multi-Scale CBAM Attention** | Channel + Spatial attention at each FPN level focuses on discriminative object features |
+| **FCOS Center Sampling** | Restricts foreground positives to $1.5\times\text{stride}$ from GT centroids, eliminating boundary noise |
+| **Geometric Mean Scoring** | $\text{score} = \sqrt{s_{\text{cls}} \times s_{\text{ctr}}}$ per official FCOS, preserving true positive confidences |
+| **Complete IoU (CIoU) Loss** | Accounts for overlap area, central point distance, and aspect ratio consistency |
+| **ModelEMA** | Exponential Moving Average ($\beta=0.995$) eliminates SGD minibatch noise for peak evaluation precision |
+| **Mosaic 4-Image Augmentation** | YOLO-style 4-image stitching for scale invariance and small object detection |
 
 ---
 
-## 📊 Training Progress
+## 📈 Autoresearch Progress (Karpathy Methodology)
 
-Training runs are tracked iteratively with auto-updating benchmarks.
+NovaDet utilizes an autonomous experimentation loop modeled directly after [karpathy/autoresearch](https://github.com/karpathy/autoresearch). Each experiment runs with a fixed training budget, evaluates validation mAP@0.5, automatically decides `KEEP` vs. `DISCARD`, logs to `results.tsv`, and generates the real-time progress plot below:
 
-### Model Accuracy Over Runs
-![mAP over runs](docs/plots/map_over_runs.png)
+![NovaDet Autoresearch Progress](progress.png)
 
-### Training Dashboard
-![Dashboard](docs/plots/dashboard.png)
+### Benchmark Trajectory
 
-### Loss Curves
-![Loss over runs](docs/plots/loss_over_runs.png)
+| Exp # | Commit | mAP@0.5 | Status | Key Modification / Hypothesis |
+|:---:|:---:|:---:|:---:|:---|
+| 0 | `7025176` | 0.0566 | `KEEP` | Initial pipeline verification |
+| 1 | `2b9f67c` | 0.2014 | `KEEP` | COCO pre-trained initialization + CIoU loss |
+| 2 | `cb42d5d` | 0.2358 | `KEEP` | Deformable convolutions (DCNv2) in detection head |
+| 3 | `e690b9e` | 0.3915 | `KEEP` | Mosaic 4-image data augmentation ($p=0.4$) |
+| 4 | `bf49772` | 0.3664 | `DISCARD` | Focal Loss tuning ($\alpha=0.30, \gamma=1.8$) — regressed, discarded |
+| 5 | `bf49772` | 0.4617 | `KEEP` | Fine-tuning LR $8\times 10^{-5}$ + Calibrated ScoreThresh $0.05$ |
+| 6 | `31f00d0` | 0.5223 | `KEEP` | Batch Size 8 + LR $6\times 10^{-5}$ (crossed 50% milestone) |
+| 7 | `b5b78e9` | 0.5759 | `KEEP` | ModelEMA parameter smoothing ($\text{decay}=0.995$) |
+| 8 | `849b74f` | 0.5859 | `KEEP` | Unfreeze all ResNet-50 backbone stages (`freeze_stages=0`) |
+| 9 | `d211455` | 0.5950 | `KEEP` | CIoU weight 2.5 + Centerness weight 1.2 |
+| 10 | `26145ff` | 0.6048 | `KEEP` | Cosine LR $1.8\times 10^{-5}$ + Mosaic $p=0.6$ (crossed 60% milestone) |
+| 11 | `6989086` | 0.6057 | `KEEP` | FCOS Center Sampling ($r=1.5\times\text{stride}$) |
+| 12 | `0bba10b` | 0.6088 | `KEEP` | Deep Annealing LR $1.2\times 10^{-5}$ + ModelEMA |
+| 13 | `f23d41f` | 0.6219 | `KEEP` | Higher Resolution ($576\times 576$) — boost on small objects |
+| 14 | `be0743d` | 0.6192 | `DISCARD` | Native Res $640\times 640$ (budget constraint) — discarded |
+| 15 | `5b8b278` | 0.6259 | `KEEP` | Geometric Mean Scoring $\sqrt{s_{\text{cls}} \times s_{\text{ctr}}}$ |
+| 16 | `f2444a2` | 0.6293 | `KEEP` | Calibrated ScoreThresh 0.08 + LR $5\times 10^{-6}$ |
+| 17 | `2aa27b9` | **0.6340** | `KEEP` | Deep Convergence Run (15 min) + Res 576 + Center Sampling |
 
-### Inference Speed
-![FPS over runs](docs/plots/fps_over_runs.png)
+### Per-Category Performance Highlights
+* **Car**: `82.5% AP`
+* **Person**: `81.3% AP`
+* **Dog**: `79.9% AP`
+* **Bicycle**: `79.5% AP`
+* **Motorbike**: `77.1% AP`
+* **Cat**: `76.4% AP`
+* **Train**: `76.2% AP`
+* **Horse**: `73.1% AP`
+* **Bird**: `70.8% AP`
+* **Bus**: `69.5% AP`
 
 ---
 
@@ -80,33 +110,21 @@ Training runs are tracked iteratively with auto-updating benchmarks.
 ### Installation
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/ML_vision_model.git
+git clone https://github.com/kanand39/ML_vision_model.git
 cd ML_vision_model
 pip install -r requirements.txt
 ```
 
-### Train (5-minute run)
+### Run Autoresearch Experiment (5-minute budget)
 
 ```bash
-python train.py --time-limit 300
+python autoresearch.py --time-limit 300 --mosaic --ema --desc "my experiment"
 ```
 
-### Train (30-minute deep run)
+### Run Continuous Autoresearch Loop
 
 ```bash
-python train.py --time-limit 1800 --resume
-```
-
-### Continuous Training
-
-```bash
-python run_continuous.py --runs 10 --time-limit 300
-```
-
-### Evaluate
-
-```bash
-python evaluate.py
+python run_autoresearch_loop.py
 ```
 
 ### Export Model (.pt)
