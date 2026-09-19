@@ -303,6 +303,7 @@ if __name__ == '__main__':
     parser.add_argument("--backbone", type=str, default="resnet50", help="Backbone architecture ('resnet50', 'convnext_tiny')")
     parser.add_argument("--atss", action="store_true", help="Use Adaptive Training Sample Selection (ATSS) dynamic assigner")
     parser.add_argument("--pafpn", action="store_true", help="Use PANet bottom-up path aggregation network (PAFPN)")
+    parser.add_argument("--multiscale", action="store_true", help="Enable multi-scale training resolution jitter (512-608)")
     args = parser.parse_args()
     
     train_kwargs = {}
@@ -322,6 +323,8 @@ if __name__ == '__main__':
         train_kwargs['use_ema'] = True
     if args.atss:
         train_kwargs['use_atss'] = True
+    if args.multiscale:
+        train_kwargs['multiscale_training'] = True
         
     model_kwargs = {
         'backbone_type': args.backbone,
