@@ -137,7 +137,7 @@ def plot_autoresearch_progress(
     for spine in ax.spines.values():
         spine.set_color('#cccccc')
     
-    ax.legend(loc='upper right', framealpha=0.9, facecolor='#ffffff', edgecolor='#e0e0e0', fontsize=9)
+    ax.legend(loc='upper left', framealpha=0.9, facecolor='#ffffff', edgecolor='#e0e0e0', fontsize=9)
     
     plt.tight_layout()
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
