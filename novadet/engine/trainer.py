@@ -9,6 +9,7 @@ import torch
 import torch.nn as nn
 import copy
 import time
+import math
 import json
 from pathlib import Path
 from tqdm import tqdm
@@ -262,20 +263,25 @@ class Trainer:
         time_limit = time_limit or self.config.time_limit_seconds
         self.model.train()
         
-        # Initialize full-cycle Cosine Annealing per-step across this run budget
+        # Initialize Warmup (30 batches) + Cosine Annealing per-step across this run budget
+        warmup_batches = 30
         est_batches = max(int(time_limit / 1.25), 100)
-        self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-            self.optimizer,
-            T_max=est_batches,
-            eta_min=getattr(self.config, 'cosine_min_lr', 1e-7),
-        )
+        
+        def lr_lambda(step):
+            if step < warmup_batches:
+                return float(step + 1) / float(warmup_batches)
+            progress = float(step - warmup_batches) / float(max(1, est_batches - warmup_batches))
+            progress = min(progress, 1.0)
+            return max(1e-3, 0.5 * (1.0 + math.cos(math.pi * progress)))
+        
+        self.scheduler = torch.optim.lr_scheduler.LambdaLR(self.optimizer, lr_lambda)
         
         start_time = time.time()
         epoch_losses = []
         batches_processed = 0
         
         print(f"\n{'='*60}")
-        print(f"Training Run | Time Limit: {time_limit}s | Est Batches: {est_batches} | Epoch: {self.epoch}")
+        print(f"Training Run | Time Limit: {time_limit}s | Est Batches: {est_batches} | Warmup: {warmup_batches} | Epoch: {self.epoch}")
         print(f"{'='*60}")
         
         while True:
