@@ -65,3 +65,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 63	c48ed6f	0.711210	0.767517	4.30	KEEP	30-min Deep Convergence: Breaking 0.710 Plateau with Center Sampling r=2.2 + Calibrated Scoring + EMA 0.997
 64	8d465dd	0.712261	0.682953	5.02	KEEP	5-min Frontier Advance: Post-Convergence Fine Polish (lr=2.5e-6) on 0.7112 Benchmark
 65	fa6fb87	0.707660	1.153854	4.99	DISCARD	5-min Frontier Advance: Ultra-Fine Learning Rate (1.8e-6) + Mosaic 0.25 on 0.7123 Record
+66	839027e	0.713518	1.046259	5.15	KEEP	5-min Frontier Advance: Balanced Cls Boost (cls=1.15, reg=2.8, ctr=0.4) on Center Sampling r=2.2
