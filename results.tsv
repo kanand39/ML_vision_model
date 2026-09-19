@@ -57,3 +57,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 55	c55e4f7	0.686021	1.138773	2.69	DISCARD	30-min Deep Convergence Plateau Breaker: PAFPN + Multi-Scale Jitter [512-640] + Mosaic 0.35 + Balanced Loss + EMA 0.997
 56	cbe4833	0.690488	0.787709	2.73	DISCARD	5-min Frontier Advance: Cross-Task Aligned Gating (TAL) + PAFPN + Multi-Scale Jitter + EMA 0.997
 57	6697dc4	0.700587	1.106278	3.91	KEEP	5-min Frontier Advance: Calibrated Centerness Weighting (cls^0.75 * ctr^0.25) Breaks 0.70 Barrier
+58	27dfbb7	0.700375	1.304348	6.53	DISCARD	5-min Frontier Advance: Center Sampling Radius (r=1.5) for Clean Anchor-Free Positive Targets
