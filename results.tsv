@@ -24,3 +24,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 22	a6fb204	0.632114	1.238706	5.79	DISCARD	Aspect-Preserving Mosaic + Balanced Loss (ctr=0.8, reg=2.5) + LR 2.5e-6 + Res 576 + EMA
 23	0fc2ede	0.636751	1.351576	6.03	KEEP	Cosine Warmup LR Restart (2e-5) + Aspect-Preserving Mosaic + Res 576 + EMA
 24	70cebc9	0.641531	1.418268	5.68	KEEP	Deep Anneal in New Basin (lr 8e-6) + Aspect-Preserving Mosaic + Res 576 + EMA
+25	fd71152	0.645035	1.257454	6.07	KEEP	Fine Polyak Anneal (lr 4e-6, EMA 0.997) + Aspect-Preserving Mosaic + Res 576
