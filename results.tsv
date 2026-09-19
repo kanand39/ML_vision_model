@@ -61,3 +61,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 59	cff4c4e	0.710358	0.968890	4.75	KEEP	5-min Frontier Advance: Balanced Center Sampling Radius (r=2.2) Unlocks Bottle+Plant+Macro Objects
 60	a3693c5	0.705775	0.748550	4.77	DISCARD	5-min Frontier Advance: Continued Fine Annealing (lr=3e-6) on Center Sampling r=2.2
 61	bf22949	0.709760	0.931820	4.88	DISCARD	5-min Frontier Advance: Focal Alpha 0.30 (Foreground Gradient Boost) + Center Sampling r=2.2
+62	4bc1f08	0.708376	0.858526	4.51	DISCARD	5-min Frontier Advance: Tighter Box Regression (reg=3.2) on Clean Center-Sampled Targets (r=2.2)
