@@ -262,12 +262,20 @@ class Trainer:
         time_limit = time_limit or self.config.time_limit_seconds
         self.model.train()
         
+        # Initialize full-cycle Cosine Annealing per-step across this run budget
+        est_batches = max(int(time_limit / 1.25), 100)
+        self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            self.optimizer,
+            T_max=est_batches,
+            eta_min=getattr(self.config, 'cosine_min_lr', 1e-7),
+        )
+        
         start_time = time.time()
         epoch_losses = []
         batches_processed = 0
         
         print(f"\n{'='*60}")
-        print(f"Training Run | Time Limit: {time_limit}s | Epoch: {self.epoch}")
+        print(f"Training Run | Time Limit: {time_limit}s | Est Batches: {est_batches} | Epoch: {self.epoch}")
         print(f"{'='*60}")
         
         while True:
@@ -285,8 +293,8 @@ class Trainer:
                 predictions = self.model(images)
                 
                 # Compute targets and loss for each image in batch
-                total_batch_loss = torch.tensor(0.0, device=self.device, requires_grad=True)
-                batch_loss_dict = {'cls': 0, 'reg': 0, 'ctr': 0}
+                total_batch_loss = torch.tensor(0.0, device=self.device)
+                batch_loss_dict = {'cls': 0.0, 'reg': 0.0, 'ctr': 0.0}
                 
                 for img_idx in range(images.shape[0]):
                     gt_boxes = targets[img_idx]['boxes'].to(self.device)
@@ -363,6 +371,7 @@ class Trainer:
                 )
                 
                 self.optimizer.step()
+                self.scheduler.step()
                 if self.ema is not None:
                     self.ema.update(self.model)
                 self.global_step += 1
@@ -375,8 +384,9 @@ class Trainer:
                 if batches_processed % self.config.log_interval == 0:
                     elapsed = time.time() - start_time
                     avg_loss = sum(epoch_losses[-self.config.log_interval:]) / min(len(epoch_losses), self.config.log_interval)
+                    cur_lr = self.optimizer.param_groups[0]['lr']
                     print(f"  [{elapsed:5.1f}s] batch {batches_processed:4d} | "
-                          f"loss: {loss_val:.4f} | avg: {avg_loss:.4f} | "
+                          f"lr: {cur_lr:.2e} | loss: {loss_val:.4f} | avg: {avg_loss:.4f} | "
                           f"cls: {batch_loss_dict['cls']:.4f} | "
                           f"reg: {batch_loss_dict['reg']:.4f} | "
                           f"ctr: {batch_loss_dict['ctr']:.4f}")
@@ -386,7 +396,6 @@ class Trainer:
                 break
             
             self.epoch += 1
-            self.scheduler.step()
         
         # Run summary
         elapsed = time.time() - start_time
