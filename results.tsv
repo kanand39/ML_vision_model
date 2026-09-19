@@ -50,3 +50,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 48	1808db9	0.690671	0.934619	2.21	DISCARD	Deep Convergence Run (30 min / 1800s) + Multi-Scale Jitter (512-640) + Calibrated NMS (0.55) + PAFPN + EMA 0.997
 49	e971f37	0.697165	1.124979	2.59	KEEP	5-min Frontier Advance: PAFPN + Multi-Scale Jitter + Mosaic + Balanced Loss + EMA 0.997
 50	71eb0d4	0.695491	1.021505	2.48	DISCARD	5-min Frontier Advance: Higher Cls Gradient (cls=1.8, reg=2.8, ctr=0.35) + LR 3.5e-6 Fine Refinement
+51	088c918	0.692180	1.169230	2.79	DISCARD	5-min Frontier Advance: Focal Loss gamma=1.8 for Hard Examples + Balanced Loss (reg=2.8, ctr=0.4)
