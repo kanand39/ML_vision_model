@@ -56,3 +56,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 54	28939e6	0.694664	0.676719	2.32	DISCARD	5-min Frontier Advance: Higher Fine-Tuning Step-Size (lr=8e-6) + mosaic_prob=0.35
 55	c55e4f7	0.686021	1.138773	2.69	DISCARD	30-min Deep Convergence Plateau Breaker: PAFPN + Multi-Scale Jitter [512-640] + Mosaic 0.35 + Balanced Loss + EMA 0.997
 56	cbe4833	0.690488	0.787709	2.73	DISCARD	5-min Frontier Advance: Cross-Task Aligned Gating (TAL) + PAFPN + Multi-Scale Jitter + EMA 0.997
+57	6697dc4	0.700587	1.106278	3.91	KEEP	5-min Frontier Advance: Calibrated Centerness Weighting (cls^0.75 * ctr^0.25) Breaks 0.70 Barrier
