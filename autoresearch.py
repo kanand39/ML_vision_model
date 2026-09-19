@@ -157,8 +157,9 @@ def run_experiment(
     
     # Evaluate
     print("\nEvaluating validation mAP...")
+    eval_model = trainer.get_eval_model() if hasattr(trainer, 'get_eval_model') else model
     evaluator = Evaluator(num_classes=20, iou_threshold=0.5, device=device)
-    eval_metrics = evaluator.evaluate(model, val_loader, max_batches=eval_batches)
+    eval_metrics = evaluator.evaluate(eval_model, val_loader, max_batches=eval_batches)
     
     mAP = eval_metrics.get('mAP', 0.0)
     fps = eval_metrics.get('fps', 0.0)
@@ -184,7 +185,10 @@ def run_experiment(
         running_best = mAP
         # Save new best checkpoint
         best_ckpt_path.parent.mkdir(parents=True, exist_ok=True)
-        model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
+        if hasattr(eval_model, 'save_checkpoint'):
+            eval_model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
+        else:
+            model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
         print(f"🌟 NEW BEST ACHIEVED: mAP={mAP:.4f} (previous: {prev_best_mAP:.4f}) -> KEEP")
     else:
         status = "DISCARD"
@@ -245,6 +249,7 @@ if __name__ == '__main__':
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
     parser.add_argument("--focal-alpha", type=float, default=None, help="Override focal loss alpha")
     parser.add_argument("--focal-gamma", type=float, default=None, help="Override focal loss gamma")
+    parser.add_argument("--ema", action="store_true", help="Use Exponential Moving Average (EMA) for model weights")
     args = parser.parse_args()
     
     train_kwargs = {}
@@ -252,6 +257,8 @@ if __name__ == '__main__':
         train_kwargs['focal_alpha'] = args.focal_alpha
     if args.focal_gamma is not None:
         train_kwargs['focal_gamma'] = args.focal_gamma
+    if args.ema:
+        train_kwargs['use_ema'] = True
         
     run_experiment(
         description=args.desc,

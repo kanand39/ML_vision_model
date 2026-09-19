@@ -74,6 +74,10 @@ class TrainConfig:
     focal_gamma: float = 2.0
     reg_loss_type: str = 'ciou'
     
+    # EMA (Exponential Moving Average)
+    use_ema: bool = False
+    ema_decay: float = 0.995
+    
     # Training control
     time_limit_seconds: int = 300  # 5 minutes default
     gradient_clip_norm: float = 10.0

@@ -7,6 +7,7 @@ and metric logging. Supports iterative 5-minute runs with resume capability.
 
 import torch
 import torch.nn as nn
+import copy
 import time
 import json
 from pathlib import Path
@@ -18,6 +19,25 @@ from config import TrainConfig, ModelConfig, CHECKPOINT_DIR, BENCHMARK_FILE, get
 from novadet.model import NovaDet, FPN_STRIDES
 from novadet.losses import CombinedDetectionLoss
 from novadet.postprocess import generate_points
+
+
+class ModelEMA:
+    """
+    Exponential Moving Average of model parameters for detection stability.
+    Maintains a smoothed copy of model weights for evaluation.
+    """
+    def __init__(self, model: nn.Module, decay: float = 0.995):
+        self.decay = decay
+        self.ema = copy.deepcopy(model).eval()
+        for p in self.ema.parameters():
+            p.requires_grad_(False)
+    
+    def update(self, model: nn.Module):
+        with torch.no_grad():
+            msd = model.state_dict()
+            for k, v in self.ema.state_dict().items():
+                if v.dtype.is_floating_point:
+                    v.copy_(v * self.decay + (1.0 - self.decay) * msd[k].detach())
 
 
 class FCOSTargetAssigner:
@@ -197,11 +217,21 @@ class Trainer:
             num_classes=ModelConfig().num_classes,
         )
         
+        # Model EMA
+        self.use_ema = getattr(self.config, 'use_ema', False)
+        self.ema = ModelEMA(self.model, decay=getattr(self.config, 'ema_decay', 0.995)) if self.use_ema else None
+        
         # State
         self.epoch = 0
         self.global_step = 0
         self.best_map = 0.0
         self.run_history = []
+    
+    def get_eval_model(self) -> nn.Module:
+        """Returns model for evaluation (EMA smoothed copy if enabled, else self.model)."""
+        if self.ema is not None:
+            return self.ema.ema
+        return self.model
     
     def train_one_run(self, dataloader, time_limit: int = None) -> dict:
         """
@@ -318,6 +348,8 @@ class Trainer:
                 )
                 
                 self.optimizer.step()
+                if self.ema is not None:
+                    self.ema.update(self.model)
                 self.global_step += 1
                 batches_processed += 1
                 
