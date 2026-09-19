@@ -46,11 +46,17 @@ def plot_autoresearch_progress(
     if len(valid) == 0:
         return
     
-    # Compute running best
-    if higher_is_better:
-        valid['running_best'] = valid[metric_name].cummax()
-    else:
-        valid['running_best'] = valid[metric_name].cummin()
+    # Separate 30-minute deep convergence runs from 5-minute development runs
+    is_30min = valid['description'].astype(str).str.contains('30 min|30-min|1800s', case=False, regex=True)
+    standard_runs = valid[~is_30min].copy()
+    deep_runs = valid[is_30min].copy()
+    
+    # Compute running best only across standard 5-minute runs (unconnected from 30-min runs)
+    if len(standard_runs) > 0:
+        if higher_is_better:
+            standard_runs['running_best'] = standard_runs[metric_name].cummax()
+        else:
+            standard_runs['running_best'] = standard_runs[metric_name].cummin()
     
     n_total = len(df)
     n_kept = (df['status'] == 'KEEP').sum()
@@ -62,8 +68,8 @@ def plot_autoresearch_progress(
     # Grid
     ax.grid(True, linestyle='-', alpha=0.3, color='#cccccc')
     
-    # Discarded points
-    discarded = valid[valid['status'] == 'DISCARD']
+    # Discarded points (5-min runs)
+    discarded = standard_runs[standard_runs['status'] == 'DISCARD']
     if len(discarded) > 0:
         ax.scatter(
             discarded.index,
@@ -71,23 +77,24 @@ def plot_autoresearch_progress(
             color='#b0b0b0',
             alpha=0.35,
             s=25,
-            label='Discarded',
+            label='Discarded (5-min)',
             zorder=2,
         )
     
-    # Running best line
-    ax.step(
-        valid.index,
-        valid['running_best'],
-        where='post',
-        color='#2ba663',
-        linewidth=2.0,
-        label='Running best',
-        zorder=3,
-    )
+    # Running best frontier for standard 5-minute development runs
+    if len(standard_runs) > 0:
+        ax.step(
+            standard_runs.index,
+            standard_runs['running_best'],
+            where='post',
+            color='#2ba663',
+            linewidth=2.0,
+            label='Running best (5-min budget)',
+            zorder=3,
+        )
     
-    # Kept points
-    kept = valid[valid['status'] == 'KEEP']
+    # Kept points (5-min runs)
+    kept = standard_runs[standard_runs['status'] == 'KEEP']
     if len(kept) > 0:
         ax.scatter(
             kept.index,
@@ -96,7 +103,7 @@ def plot_autoresearch_progress(
             edgecolors='#1b7a43',
             linewidths=1.5,
             s=70,
-            label='Kept',
+            label='Kept (5-min)',
             zorder=4,
         )
         
@@ -119,6 +126,39 @@ def plot_autoresearch_progress(
                 va='bottom',
                 ha='left',
                 zorder=5,
+            )
+    
+    # Plot 30-minute deep convergence runs in purple (independent target benchmark)
+    if len(deep_runs) > 0:
+        ax.scatter(
+            deep_runs.index,
+            deep_runs[metric_name],
+            color='#9b59b6',
+            edgecolors='#5b2c6f',
+            linewidths=2.0,
+            s=140,
+            marker='D',
+            label='30-min Deep Run (Target)',
+            zorder=6,
+        )
+        for idx, row in deep_runs.iterrows():
+            val = row[metric_name]
+            desc = str(row['description'])
+            if len(desc) > 32:
+                desc = desc[:29] + '...'
+            ax.annotate(
+                f"🎯 30-min Target ({val:.4f})",
+                xy=(idx, val),
+                xytext=(8, 14),
+                textcoords="offset points",
+                fontsize=9,
+                fontweight='bold',
+                color='#8e44ad',
+                rotation=25,
+                rotation_mode='anchor',
+                va='bottom',
+                ha='left',
+                zorder=7,
             )
     
     # Styling
