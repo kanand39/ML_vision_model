@@ -259,6 +259,7 @@ class CombinedDetectionLoss(nn.Module):
         focal_alpha: float = 0.25,
         focal_gamma: float = 2.0,
         reg_loss_type: str = 'ciou',
+        use_quality_focal: bool = False,
     ):
         super().__init__()
         
@@ -267,6 +268,7 @@ class CombinedDetectionLoss(nn.Module):
         self.reg_weight = reg_weight
         self.ctr_weight = ctr_weight
         self.reg_loss_type = reg_loss_type
+        self.use_quality_focal = use_quality_focal
         
         self.focal_loss = FocalLoss(alpha=focal_alpha, gamma=focal_gamma, reduction='sum')
         if reg_loss_type == 'ciou':
@@ -311,7 +313,13 @@ class CombinedDetectionLoss(nn.Module):
             target_one_hot = torch.zeros_like(pred_valid)
             pos_valid = target_valid > 0
             if pos_valid.sum() > 0:
-                target_one_hot[pos_valid, target_valid[pos_valid] - 1] = 1.0
+                pos_classes = target_valid[pos_valid] - 1
+                if self.use_quality_focal and centerness_targets is not None:
+                    # Soft centerness quality target: aligns classification score with localization quality
+                    ctr_soft = centerness_targets[valid_mask][pos_valid].clamp(min=0.01, max=1.0)
+                    target_one_hot[pos_valid, pos_classes] = ctr_soft
+                else:
+                    target_one_hot[pos_valid, pos_classes] = 1.0
             cls_loss = self.focal_loss(pred_valid, target_one_hot) / num_pos
         else:
             cls_loss = cls_logits.sum() * 0.0

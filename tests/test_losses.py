@@ -150,3 +150,24 @@ class TestCombinedDetectionLoss:
         assert 'reg' in result
         assert 'ctr' in result
         assert result['total'].requires_grad
+    
+    def test_quality_focal_loss(self):
+        """Quality focal loss should weight targets by centerness and compute valid grads."""
+        loss_fn = CombinedDetectionLoss(num_classes=20, use_quality_focal=True)
+        
+        N = 50
+        cls_logits = torch.randn(N, 20, requires_grad=True)
+        bbox_pred = torch.rand(N, 4) * 100
+        bbox_pred[:, 2:] = bbox_pred[:, :2] + 50
+        bbox_pred.requires_grad_(True)
+        centerness = torch.randn(N, 1, requires_grad=True)
+        cls_targets = torch.randint(0, 21, (N,))
+        bbox_targets = torch.rand(N, 4) * 100
+        bbox_targets[:, 2:] = bbox_targets[:, :2] + 50
+        ctr_targets = torch.rand(N)
+        
+        result = loss_fn(cls_logits, bbox_pred, centerness, cls_targets, bbox_targets, ctr_targets)
+        assert result['total'].requires_grad
+        result['total'].backward()
+        assert cls_logits.grad is not None
+        assert not torch.isnan(cls_logits.grad).any()

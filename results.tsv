@@ -28,3 +28,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 26	077366e	0.644821	1.348840	5.72	DISCARD	Ultra-Fine Polish Anneal (lr 2e-6, EMA 0.998) + Aspect-Preserving Mosaic + Res 576
 27	2f877f6	0.640643	1.388113	6.25	DISCARD	Enhanced Aspect-Preserving Mosaic (p=0.7) + Polyak EMA (0.996) + LR 3.5e-6 + Res 576
 28	8c015f6	0.650888	1.326491	5.75	KEEP	Deep Convergence Run (30 min / 1800s) + Aspect-Preserving Mosaic + Res 576 + Polyak EMA
+29	e22c413	0.635826	1.304492	5.84	DISCARD	Quality-Aligned Soft Centerness Focal Loss + Polyak EMA (0.997) + LR 3.5e-6 + Res 576

@@ -42,7 +42,7 @@ def get_current_commit() -> str:
         return "unknown"
 
 
-def get_best_map() -> float:
+def get_best_map(standard_runs_only: bool = True) -> float:
     """Read the best mAP recorded so far from results.tsv."""
     if not TSV_PATH.exists():
         return 0.0
@@ -52,6 +52,9 @@ def get_best_map() -> float:
             return 0.0
         df['mAP'] = pd.to_numeric(df['mAP'], errors='coerce').fillna(0.0)
         df['status'] = df['status'].astype(str).str.strip().str.upper()
+        if standard_runs_only:
+            is_30min = df['description'].astype(str).str.contains('30 min|30-min|1800s', case=False, regex=True)
+            df = df[~is_30min]
         kept = df[df['status'] == 'KEEP']
         if len(kept) == 0:
             return 0.0
@@ -178,8 +181,8 @@ def run_experiment(
     fps = eval_metrics.get('fps', 0.0)
     final_loss = train_metrics.get('final_loss', 0.0)
     
-    # Compare with running best
-    prev_best_mAP = get_best_map()
+    # Compare with running best (for 5-min runs, compare against 5-min frontier)
+    prev_best_mAP = get_best_map(standard_runs_only=(time_limit < 1000))
     
     # Count total experiments so far
     exp_count = 0
