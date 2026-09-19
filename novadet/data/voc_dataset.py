@@ -197,23 +197,29 @@ class MosaicDataset(Dataset):
             if qw <= 0 or qh <= 0:
                 continue
             
-            # Resize image to quadrant
+            # Resize image maintaining aspect ratio and center in quadrant
             orig_w, orig_h = raw_img.size
-            resized_img = raw_img.resize((qw, qh), Image.BILINEAR)
-            canvas.paste(resized_img, (quadrants[i][0], quadrants[i][1]))
+            scale = min(qw / max(orig_w, 1), qh / max(orig_h, 1))
+            nw = max(int(orig_w * scale), 1)
+            nh = max(int(orig_h * scale), 1)
+            resized_img = raw_img.resize((nw, nh), Image.BILINEAR)
+            
+            # Center within quadrant
+            pad_x = (qw - nw) // 2
+            pad_y = (qh - nh) // 2
+            paste_x = quadrants[i][0] + pad_x
+            paste_y = quadrants[i][1] + pad_y
+            canvas.paste(resized_img, (paste_x, paste_y))
             
             # Scale and translate bounding boxes
             boxes = raw_target['boxes'].clone()
             labels = raw_target['labels'].clone()
             
             if boxes.shape[0] > 0:
-                sx = qw / max(orig_w, 1)
-                sy = qh / max(orig_h, 1)
-                
-                boxes[:, 0] = boxes[:, 0] * sx + quadrants[i][0]
-                boxes[:, 1] = boxes[:, 1] * sy + quadrants[i][1]
-                boxes[:, 2] = boxes[:, 2] * sx + quadrants[i][0]
-                boxes[:, 3] = boxes[:, 3] * sy + quadrants[i][1]
+                boxes[:, 0] = boxes[:, 0] * scale + paste_x
+                boxes[:, 1] = boxes[:, 1] * scale + paste_y
+                boxes[:, 2] = boxes[:, 2] * scale + paste_x
+                boxes[:, 3] = boxes[:, 3] * scale + paste_y
                 
                 # Clip to canvas
                 boxes[:, 0].clamp_(min=0, max=self.image_size)

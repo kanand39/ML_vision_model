@@ -41,7 +41,7 @@ class TestFocalLoss:
         
         # Perfect logits
         target = torch.tensor([0, 1, 2])
-        perfect_pred = torch.zeros(3, 3)
+        perfect_pred = torch.full((3, 3), -10.0)
         perfect_pred[0, 0] = 10.0
         perfect_pred[1, 1] = 10.0
         perfect_pred[2, 2] = 10.0

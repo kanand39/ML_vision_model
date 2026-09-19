@@ -89,19 +89,39 @@ NovaDet utilizes an autonomous experimentation loop modeled directly after [karp
 | 14 | `be0743d` | 0.6192 | `DISCARD` | Native Res $640\times 640$ (budget constraint) — discarded |
 | 15 | `5b8b278` | 0.6259 | `KEEP` | Geometric Mean Scoring $\sqrt{s_{\text{cls}} \times s_{\text{ctr}}}$ |
 | 16 | `f2444a2` | 0.6293 | `KEEP` | Calibrated ScoreThresh 0.08 + LR $5\times 10^{-6}$ |
-| 17 | `2aa27b9` | **0.6340** | `KEEP` | Deep Convergence Run (15 min) + Res 576 + Center Sampling |
+| 17 | `2aa27b9` | 0.6340 | `KEEP` | Deep Convergence Run (15 min) + Res 576 + Center Sampling |
+| 18 | `9e752e6` | 0.6306 | `DISCARD` | Bilinear FPN Upsampling (grid noise on small objects) |
+| 19 | `02d99c2` | 0.6304 | `DISCARD` | Adaptive Relative Box Clamping (starved slender objects) |
+| 20 | `f79a6fb` | 0.6310 | `DISCARD` | Centerness Loss Weight $\lambda_{\text{ctr}} = 0.5$ (bottle +2.1%, plant +2.4%) |
+| 21 | `b592543` | 0.6325 | `DISCARD` | Aspect-Preserving Mosaic (plant +5.1%, bottle +2.6%) |
+| 22 | `a6fb204` | 0.6321 | `DISCARD` | Aspect-Preserving Mosaic + Balanced Loss ($\lambda_{\text{ctr}}=0.8$) |
+| 23 | `0fc2ede` | 0.6368 | `KEEP` | Cosine Warmup Restart ($lr=2.0\times 10^{-5}$) — broke through plateau |
+| 24 | `70cebc9` | 0.6415 | `KEEP` | Deep Anneal in New Basin ($lr=8.0\times 10^{-6}$) — broke 0.64 milestone |
+| 25 | `fd71152` | **0.6450** | `KEEP` | Fine Polyak Anneal ($lr=4.0\times 10^{-6}$, $\text{EMA}=0.997$) — broke 0.645 peak |
+| 26 | `077366e` | 0.6448 | `DISCARD` | Ultra-Fine Polish Anneal ($lr=2.0\times 10^{-6}$, $\text{EMA}=0.998$) |
+| 27 | `2f877f6` | 0.6406 | `DISCARD` | Enhanced Aspect-Preserving Mosaic ($p=0.7$) |
 
 ### Per-Category Performance Highlights
-* **Car**: `82.5% AP`
-* **Person**: `81.3% AP`
-* **Dog**: `79.9% AP`
-* **Bicycle**: `79.5% AP`
-* **Motorbike**: `77.1% AP`
-* **Cat**: `76.4% AP`
-* **Train**: `76.2% AP`
-* **Horse**: `73.1% AP`
-* **Bird**: `70.8% AP`
-* **Bus**: `69.5% AP`
+* **Car**: `83.5% AP`
+* **Person**: `81.9% AP`
+* **Train**: `80.6% AP`
+* **Dog**: `80.0% AP`
+* **Bicycle**: `76.3% AP`
+* **Motorbike**: `74.4% AP`
+* **Horse**: `72.0% AP`
+* **Cat**: `72.0% AP`
+* **Aeroplane**: `72.8% AP`
+* **Bus**: `72.3% AP`
+* **Bird**: `71.3% AP`
+* **TV Monitor**: `67.0% AP`
+* **Boat**: `61.7% AP`
+* **Sofa**: `60.4% AP`
+* **Chair**: `51.9% AP`
+* **Sheep**: `47.1% AP`
+* **Dining Table**: `47.3% AP`
+* **Bottle**: `42.5% AP`
+* **Potted Plant**: `41.3% AP`
+* **Cow**: `37.9% AP`
 
 ---
 
