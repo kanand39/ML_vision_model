@@ -63,3 +63,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 61	bf22949	0.709760	0.931820	4.88	DISCARD	5-min Frontier Advance: Focal Alpha 0.30 (Foreground Gradient Boost) + Center Sampling r=2.2
 62	4bc1f08	0.708376	0.858526	4.51	DISCARD	5-min Frontier Advance: Tighter Box Regression (reg=3.2) on Clean Center-Sampled Targets (r=2.2)
 63	c48ed6f	0.711210	0.767517	4.30	KEEP	30-min Deep Convergence: Breaking 0.710 Plateau with Center Sampling r=2.2 + Calibrated Scoring + EMA 0.997
+64	8d465dd	0.712261	0.682953	5.02	KEEP	5-min Frontier Advance: Post-Convergence Fine Polish (lr=2.5e-6) on 0.7112 Benchmark
