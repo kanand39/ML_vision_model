@@ -403,14 +403,15 @@ class Trainer:
         
         # Initialize Warmup (30 batches) + Cosine Annealing per-step across this run budget
         warmup_batches = 30
-        est_batches = max(int(time_limit / 1.25), 100)
+        est_batches = max(int(time_limit / 0.68), 100)
         
         def lr_lambda(step):
             if step < warmup_batches:
                 return float(step + 1) / float(warmup_batches)
             progress = float(step - warmup_batches) / float(max(1, est_batches - warmup_batches))
             progress = min(progress, 1.0)
-            return max(1e-3, 0.5 * (1.0 + math.cos(math.pi * progress)))
+            # Smooth cosine decay down to 5% of peak LR (prevents freeze to 1e-9)
+            return 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * progress))
         
         self.scheduler = torch.optim.lr_scheduler.LambdaLR(self.optimizer, lr_lambda)
         
