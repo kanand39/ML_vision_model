@@ -37,3 +37,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 35	75e86cc	0.643631	1.419324	5.64	DISCARD	Distance-IoU (DIoU) Loss + Balanced Cls 1.5 + Warmup Cosine (5e-6 to 2e-7) + Res 576
 36	ccf1e67	0.646249	1.329746	5.76	KEEP	PANet (PAFPN) Bottom-Up Pathway + Zero-Init Residual + LR 1.2e-5 to 3e-7 + Res 576
 37	2225261	0.646788	1.462252	4.30	KEEP	Overlapping Multi-Scale Assignment (FCOSv2) + PAFPN + LR 8e-6 to 2e-7 + Res 576
+38	d9dbb76	0.645693	1.466122	4.93	DISCARD	Consolidation Anneal (LR 4e-6 to 1e-7, EMA 0.998) + Overlapping Assignment + PAFPN + Res 576
