@@ -258,6 +258,8 @@ if __name__ == '__main__':
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
     parser.add_argument("--focal-alpha", type=float, default=None, help="Override focal loss alpha")
     parser.add_argument("--focal-gamma", type=float, default=None, help="Override focal loss gamma")
+    parser.add_argument("--reg-weight", type=float, default=None, help="Override CIoU regression loss weight")
+    parser.add_argument("--ctr-weight", type=float, default=None, help="Override centerness loss weight")
     parser.add_argument("--freeze-stages", type=int, default=None, help="Override backbone freeze stages (0=train all stages)")
     parser.add_argument("--ema", action="store_true", help="Use Exponential Moving Average (EMA) for model weights")
     args = parser.parse_args()
@@ -267,6 +269,10 @@ if __name__ == '__main__':
         train_kwargs['focal_alpha'] = args.focal_alpha
     if args.focal_gamma is not None:
         train_kwargs['focal_gamma'] = args.focal_gamma
+    if args.reg_weight is not None:
+        train_kwargs['reg_weight'] = args.reg_weight
+    if args.ctr_weight is not None:
+        train_kwargs['ctr_weight'] = args.ctr_weight
     if args.ema:
         train_kwargs['use_ema'] = True
         
