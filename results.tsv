@@ -7,3 +7,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 5	bf49772	0.461744	1.184014	9.72	KEEP	Fine-tune LR 8e-5 + Mosaic + DCNv2 + ScoreThresh 0.05
 6	31f00d0	0.522285	1.246126	10.73	KEEP	Batch Size 8 + LR 6e-5 + Mosaic + DCNv2
 7	b5b78e9	0.575891	1.242490	10.13	KEEP	ModelEMA (0.995) + Batch 8 + LR 5e-5 + Mosaic + DCNv2
+8	849b74f	0.585903	1.005663	10.24	KEEP	Unfreeze Backbone (all stages) + EMA + Batch 8 + LR 3.5e-5

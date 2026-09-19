@@ -116,18 +116,27 @@ def run_experiment(
     
     # Initialize model
     model_kwargs = model_config_kwargs or {}
-    model_kwargs['use_deformable'] = use_deformable
-    model = NovaDet(num_classes=20, **model_kwargs)
-    
     best_ckpt_path = CHECKPOINT_DIR / "novadet_best.pt"
     loaded_from_ckpt = False
+    
     if resume_from_best and best_ckpt_path.exists():
         try:
             print(f"Resuming weights from best checkpoint: {best_ckpt_path}")
-            model, _ = NovaDet.load_checkpoint(str(best_ckpt_path), num_classes=20, device=device)
+            ckpt = torch.load(str(best_ckpt_path), map_location=device, weights_only=False)
+            ckpt_has_deform = any('offset_conv' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs['use_deformable'] = ckpt_has_deform
+            model = NovaDet(num_classes=20, **model_kwargs)
+            model.load_state_dict(ckpt['model_state_dict'])
             loaded_from_ckpt = True
+            ckpt_map = ckpt.get('metrics', {}).get('mAP', 'unknown')
+            print(f"✅ Successfully loaded checkpoint (mAP: {ckpt_map}, deformable: {ckpt_has_deform})")
         except Exception as e:
             print(f"Could not load best checkpoint ({e}), starting fresh.")
+            model_kwargs['use_deformable'] = use_deformable
+            model = NovaDet(num_classes=20, **model_kwargs)
+    else:
+        model_kwargs['use_deformable'] = use_deformable
+        model = NovaDet(num_classes=20, **model_kwargs)
             
     if not loaded_from_ckpt and use_coco_pretrained:
         print("🌟 Transferring COCO detection pre-trained weights into NovaDet...")
@@ -249,6 +258,7 @@ if __name__ == '__main__':
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
     parser.add_argument("--focal-alpha", type=float, default=None, help="Override focal loss alpha")
     parser.add_argument("--focal-gamma", type=float, default=None, help="Override focal loss gamma")
+    parser.add_argument("--freeze-stages", type=int, default=None, help="Override backbone freeze stages (0=train all stages)")
     parser.add_argument("--ema", action="store_true", help="Use Exponential Moving Average (EMA) for model weights")
     args = parser.parse_args()
     
@@ -260,6 +270,10 @@ if __name__ == '__main__':
     if args.ema:
         train_kwargs['use_ema'] = True
         
+    model_kwargs = {}
+    if args.freeze_stages is not None:
+        model_kwargs['freeze_backbone_stages'] = args.freeze_stages
+        
     run_experiment(
         description=args.desc,
         time_limit=args.time_limit,
@@ -270,6 +284,7 @@ if __name__ == '__main__':
         use_mosaic=args.mosaic,
         lr=args.lr,
         batch_size=args.batch_size,
+        model_config_kwargs=model_kwargs if model_kwargs else None,
         train_config_kwargs=train_kwargs if train_kwargs else None,
     )
 

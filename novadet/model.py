@@ -166,6 +166,7 @@ class NovaDet(nn.Module):
         checkpoint = {
             'model_state_dict': self.state_dict(),
             'num_classes': self.num_classes,
+            'use_deformable': getattr(self, 'use_deformable', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -181,7 +182,9 @@ class NovaDet(nn.Module):
         checkpoint = torch.load(path, map_location=device, weights_only=False)
         
         nc = checkpoint.get('num_classes', num_classes)
-        model = cls(num_classes=nc, pretrained_backbone=False)
+        has_deform = any('offset' in k for k in checkpoint['model_state_dict'].keys())
+        use_deform = checkpoint.get('use_deformable', has_deform)
+        model = cls(num_classes=nc, pretrained_backbone=False, use_deformable=use_deform)
         model.load_state_dict(checkpoint['model_state_dict'])
         model.to(device)
         
