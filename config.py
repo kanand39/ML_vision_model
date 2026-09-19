@@ -78,6 +78,9 @@ class TrainConfig:
     use_ema: bool = False
     ema_decay: float = 0.995
     
+    # FCOS Center Sampling radius (0.0 = full box, 1.5 = center region)
+    center_sampling_radius: float = 0.0
+    
     # Training control
     time_limit_seconds: int = 300  # 5 minutes default
     gradient_clip_norm: float = 10.0

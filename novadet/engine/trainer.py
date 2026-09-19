@@ -48,10 +48,11 @@ class FCOSTargetAssigner:
     constrained by per-level size limits.
     """
     
-    def __init__(self, strides: list[int], object_sizes: list[list[int]], num_classes: int):
+    def __init__(self, strides: list[int], object_sizes: list[list[int]], num_classes: int, center_sampling_radius: float = 0.0):
         self.strides = strides
         self.object_sizes = object_sizes
         self.num_classes = num_classes
+        self.center_sampling_radius = center_sampling_radius
     
     def assign(
         self,
@@ -100,8 +101,20 @@ class FCOSTargetAssigner:
             
             reg_targets_per_gt = torch.stack([l, t, r, b], dim=2)  # (N, M, 4)
             
-            # Point must be inside the GT box (all distances > 0)
-            inside_mask = reg_targets_per_gt.min(dim=2)[0] > 0  # (N, M)
+            # Inside box mask (or center sampling mask if radius > 0)
+            if self.center_sampling_radius > 0:
+                stride = self.strides[level_idx]
+                radius = self.center_sampling_radius * stride
+                cx = (gt_boxes[:, 0] + gt_boxes[:, 2]) / 2.0
+                cy = (gt_boxes[:, 1] + gt_boxes[:, 3]) / 2.0
+                c_l = x - torch.max(gt_boxes[:, 0], cx - radius).unsqueeze(0)
+                c_t = y - torch.max(gt_boxes[:, 1], cy - radius).unsqueeze(0)
+                c_r = torch.min(gt_boxes[:, 2], cx + radius).unsqueeze(0) - x
+                c_b = torch.min(gt_boxes[:, 3], cy + radius).unsqueeze(0) - y
+                center_reg = torch.stack([c_l, c_t, c_r, c_b], dim=2)
+                inside_mask = center_reg.min(dim=2)[0] > 0
+            else:
+                inside_mask = reg_targets_per_gt.min(dim=2)[0] > 0
             
             # Size constraint: max distance must be within level's range
             max_dist = reg_targets_per_gt.max(dim=2)[0]  # (N, M)
@@ -215,6 +228,7 @@ class Trainer:
             strides=FPN_STRIDES,
             object_sizes=self.config.object_sizes_of_interest,
             num_classes=ModelConfig().num_classes,
+            center_sampling_radius=getattr(self.config, 'center_sampling_radius', 0.0),
         )
         
         # Model EMA

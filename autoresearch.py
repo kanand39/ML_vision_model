@@ -265,6 +265,7 @@ if __name__ == '__main__':
     parser.add_argument("--reg-weight", type=float, default=None, help="Override CIoU regression loss weight")
     parser.add_argument("--ctr-weight", type=float, default=None, help="Override centerness loss weight")
     parser.add_argument("--freeze-stages", type=int, default=None, help="Override backbone freeze stages (0=train all stages)")
+    parser.add_argument("--center-sampling-radius", type=float, default=None, help="FCOS center sampling radius (e.g. 1.5)")
     parser.add_argument("--ema", action="store_true", help="Use Exponential Moving Average (EMA) for model weights")
     args = parser.parse_args()
     
@@ -277,6 +278,8 @@ if __name__ == '__main__':
         train_kwargs['reg_weight'] = args.reg_weight
     if args.ctr_weight is not None:
         train_kwargs['ctr_weight'] = args.ctr_weight
+    if args.center_sampling_radius is not None:
+        train_kwargs['center_sampling_radius'] = args.center_sampling_radius
     if args.ema:
         train_kwargs['use_ema'] = True
         
