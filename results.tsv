@@ -67,3 +67,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 65	fa6fb87	0.707660	1.153854	4.99	DISCARD	5-min Frontier Advance: Ultra-Fine Learning Rate (1.8e-6) + Mosaic 0.25 on 0.7123 Record
 66	839027e	0.713518	1.046259	5.15	KEEP	5-min Frontier Advance: Balanced Cls Boost (cls=1.15, reg=2.8, ctr=0.4) on Center Sampling r=2.2
 67	3987d13	0.712839	0.952886	5.31	DISCARD	5-min Frontier Advance: LR 2.2e-6 Fine Polishing on 0.7135 Record
+68	bb2148a	0.711381	0.863018	4.65	DISCARD	5-min Frontier Advance: Active Annealing (LR 2.5e-6 -> 1.25e-7 floor) on 0.7135 Record
