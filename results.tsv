@@ -39,3 +39,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 37	2225261	0.646788	1.462252	4.30	KEEP	Overlapping Multi-Scale Assignment (FCOSv2) + PAFPN + LR 8e-6 to 2e-7 + Res 576
 38	d9dbb76	0.645693	1.466122	4.93	DISCARD	Consolidation Anneal (LR 4e-6 to 1e-7, EMA 0.998) + Overlapping Assignment + PAFPN + Res 576
 39	b3ee51b	0.643183	1.354705	4.84	DISCARD	Task-Aligned Head (TOOD TAL) + PAFPN + Overlapping Multi-Scale + LR 1e-5 to 3e-7 + Res 576
+40	70f25af	0.643768	1.434427	5.01	DISCARD	Full Backbone Unfreezing (Stage 0-4) + PAFPN + Overlapping Assignment + LR 3.5e-6 to 1e-7 + Res 576
