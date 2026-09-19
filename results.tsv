@@ -47,3 +47,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 45	c1c20bf	0.683825	1.283733	2.50	KEEP	Deep Convergence Run (30 min / 1800s) + PAFPN + Overlapping Multi-Scale + Mosaic + Polyak EMA + Res 576
 46	5f34deb	0.691060	0.873915	2.60	KEEP	Deep Convergence Run (30 min / 1800s) + Balanced Loss (cls=1.5, reg=2.5, ctr=0.5) + PAFPN + EMA 0.997 + Res 576
 47	f43ac6e	0.696818	1.071342	2.65	KEEP	Deep Convergence Run (30 min / 1800s) + Multi-Scale Jitter (512-608) + Mosaic + Balanced Loss (reg=2.8, ctr=0.4) + EMA 0.997
+48	1808db9	0.690671	0.934619	2.21	DISCARD	Deep Convergence Run (30 min / 1800s) + Multi-Scale Jitter (512-640) + Calibrated NMS (0.55) + PAFPN + EMA 0.997
