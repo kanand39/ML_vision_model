@@ -100,28 +100,29 @@ NovaDet utilizes an autonomous experimentation loop modeled directly after [karp
 | 25 | `fd71152` | **0.6450** | `KEEP` | Fine Polyak Anneal ($lr=4.0\times 10^{-6}$, $\text{EMA}=0.997$) — broke 0.645 peak |
 | 26 | `077366e` | 0.6448 | `DISCARD` | Ultra-Fine Polish Anneal ($lr=2.0\times 10^{-6}$, $\text{EMA}=0.998$) |
 | 27 | `2f877f6` | 0.6406 | `DISCARD` | Enhanced Aspect-Preserving Mosaic ($p=0.7$) |
+| 28 | `8c015f6` | **0.6509** | `KEEP` 🎯 | **Deep Convergence Target Run (30 min)** + Aspect-Preserving Mosaic + Res 576 |
 
 ### Per-Category Performance Highlights
-* **Car**: `83.5% AP`
-* **Person**: `81.9% AP`
-* **Train**: `80.6% AP`
-* **Dog**: `80.0% AP`
-* **Bicycle**: `76.3% AP`
-* **Motorbike**: `74.4% AP`
-* **Horse**: `72.0% AP`
-* **Cat**: `72.0% AP`
-* **Aeroplane**: `72.8% AP`
-* **Bus**: `72.3% AP`
-* **Bird**: `71.3% AP`
-* **TV Monitor**: `67.0% AP`
-* **Boat**: `61.7% AP`
-* **Sofa**: `60.4% AP`
+* **Car**: `82.6% AP`
+* **Train**: `82.6% AP` (Record)
+* **Person**: `81.2% AP`
+* **Dog**: `81.0% AP` (Record)
+* **Bicycle**: `77.3% AP` (Record)
+* **Horse**: `76.8% AP` (Record)
+* **Motorbike**: `73.8% AP`
+* **Bird**: `73.5% AP` (Record)
+* **Aeroplane**: `73.4% AP` (Record)
+* **Bus**: `71.0% AP`
+* **Cat**: `71.8% AP`
+* **TV Monitor**: `67.6% AP` (Record)
+* **Boat**: `66.2% AP` (Record, +4.5% jump)
+* **Sofa**: `59.7% AP`
 * **Chair**: `51.9% AP`
-* **Sheep**: `47.1% AP`
-* **Dining Table**: `47.3% AP`
-* **Bottle**: `42.5% AP`
-* **Potted Plant**: `41.3% AP`
-* **Cow**: `37.9% AP`
+* **Dining Table**: `48.7% AP` (Record)
+* **Sheep**: `43.7% AP`
+* **Cow**: `42.7% AP` (Record, +4.8% jump)
+* **Potted Plant**: `38.3% AP`
+* **Bottle**: `38.2% AP`
 
 ---
 
