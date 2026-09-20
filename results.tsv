@@ -82,3 +82,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 80	79f4754	0.707095	1.017137	4.68	DISCARD	5-min Iter 6/20: Hybrid TAL + Clean Geometry (Mosaic 0.30, LR 3.5e-5) on 0.7170 Record
 81	bda6341	0.715510	0.988996	4.57	DISCARD	5-min Iter 7/20: High-Res 608px Training (Target Cow 64% & Bus 73%) on 0.7170 Record
 82	c9b51e2	0.706103	1.036550	4.62	DISCARD	5-min Iter 8/20: High-Res 608px + TAL Cross-Gating Head (LR 5.5e-5) on 0.7170 Record
+83	9954d5d	0.679495	0.736006	6.75	DISCARD	5-min Iter 9/20: Quality Focal Loss (QFL GFL |y-p|^gamma) on 0.7170 Record
