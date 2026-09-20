@@ -90,3 +90,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 88	b6d487d	0.716535	1.246532	4.74	DISCARD	5-min Iter 14/20: High-Fidelity Polyak EMA (decay 0.9975, LR 7.5e-5, Radius 2.18) on 0.7170 Record
 89	4149fc8	0.717852	0.744310	4.66	KEEP	5-min Iter 15/20: Record-Breaker Synthesis (decay 0.9970, Radius 2.15, LR 7.5e-5) on 0.7170 Record
 90	853ad57	0.726858	0.860245	4.60	KEEP	5-min Iter 16/20: Second-Wave Annealing (LR 3.5e-5, decay 0.9980, Mosaic 0.30) on NEW 0.7179 Record
+91	374e6df	0.721124	0.992953	4.98	DISCARD	5-min Iter 17/20: Anchor Consolidation & Plant Recovery (LR 4.5e-5, decay 0.9985, Mosaic 0.35) on NEW 0.7269 Record
