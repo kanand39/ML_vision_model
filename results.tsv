@@ -75,3 +75,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 73	e9e8e32	0.693908	0.750764	4.27	DISCARD	5-min Frontier Advance: Focal Alpha 0.28 (Compensate Center Sampling Sparsity) on 0.7170 Record
 74	07c603b	0.707026	0.796820	4.51	DISCARD	5-min Architectural Leap: Task-Aligned (TAL) Cross-Gating Head on 0.7170 Record
 75	ee876cd	0.705952	1.254375	4.43	DISCARD	5-min Architectural Advance: TAL Cross-Gating Stabilization (LR 4.5e-5) on 0.7170 Record
+76	f675502	0.711197	1.044304	4.52	DISCARD	5-min Iter 2/20: Precision Calibration (LR 6.5e-5, Reg 2.85, Radius 2.15) on 0.7170 Record
