@@ -53,9 +53,11 @@ class FocalLoss(nn.Module):
         if target.ndim == 2:
             p = torch.sigmoid(pred)
             ce_loss = F.binary_cross_entropy_with_logits(pred, target, reduction='none')
-            p_t = p * target + (1 - p) * (1 - target)
-            alpha_t = self.alpha * target + (1 - self.alpha) * (1 - target)
-            focal_weight = alpha_t * (1 - p_t) ** self.gamma
+            # Quality Focal Loss: modulating factor is |y - p|^gamma
+            focal_weight = torch.abs(target - p) ** self.gamma
+            if self.alpha is not None:
+                alpha_t = torch.where(target > 0, self.alpha, 1.0 - self.alpha)
+                focal_weight = focal_weight * alpha_t
             loss = focal_weight * ce_loss
             if self.reduction == 'mean':
                 return loss.mean()
