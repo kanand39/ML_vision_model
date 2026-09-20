@@ -93,3 +93,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 91	374e6df	0.721124	0.992953	4.98	DISCARD	5-min Iter 17/20: Anchor Consolidation & Plant Recovery (LR 4.5e-5, decay 0.9985, Mosaic 0.35) on NEW 0.7269 Record
 92	6e69ae8	0.721173	0.710331	4.85	DISCARD	5-min Iter 18/20: Clean Sky/Water Polish & Centerness De-Conflict (LR 3.5e-5, Ctr 0.36, Mosaic 0.28) on 0.7269 Record
 93	991ed08	0.719637	0.987599	5.12	DISCARD	5-min Iter 19/20: Grand Unification Sprint (LR 3.8e-5, Ctr 0.40, Mosaic 0.28) on 0.7269 Record
+94	36da9d7	0.722115	0.986891	4.85	DISCARD	5-min Iter 20/20: Final Peak Frontier Sprint (LR 3.6e-5, decay 0.9982, Mosaic 0.30) on 0.7269 Record
