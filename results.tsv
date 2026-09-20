@@ -73,3 +73,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 71	636ea25	0.693904	0.863169	4.35	DISCARD	5-min Frontier Advance: Balanced Sweet-Spot LR 5.5e-5 + Cls 1.20 Boost on 0.7170 Record
 72	e5ed93f	0.712041	0.905448	3.96	DISCARD	5-min Frontier Advance: Second-Wave Annealing (LR 7.5e-5) on 0.7170 Record Basin
 73	e9e8e32	0.693908	0.750764	4.27	DISCARD	5-min Frontier Advance: Focal Alpha 0.28 (Compensate Center Sampling Sparsity) on 0.7170 Record
+74	07c603b	0.707026	0.796820	4.51	DISCARD	5-min Architectural Leap: Task-Aligned (TAL) Cross-Gating Head on 0.7170 Record
