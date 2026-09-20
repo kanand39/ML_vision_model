@@ -80,3 +80,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 78	2f4353a	0.688449	0.951675	4.53	DISCARD	5-min Iter 4/20: Golden Balance (LR 8e-5, Ctr 0.38) on 0.7170 Record Basin
 79	feb9a30	0.703759	0.932159	5.02	DISCARD	5-min Iter 5/20: Clean Geometry Polish (LR 3.2e-5, Mosaic 0.30) on 0.7170 Record
 80	79f4754	0.707095	1.017137	4.68	DISCARD	5-min Iter 6/20: Hybrid TAL + Clean Geometry (Mosaic 0.30, LR 3.5e-5) on 0.7170 Record
+81	bda6341	0.715510	0.988996	4.57	DISCARD	5-min Iter 7/20: High-Res 608px Training (Target Cow 64% & Bus 73%) on 0.7170 Record
