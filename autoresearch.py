@@ -308,12 +308,15 @@ if __name__ == '__main__':
     parser.add_argument("--tal", action="store_true", help="Use Task-Aligned cross-gating head (TOOD / TAL)")
     parser.add_argument("--qfl", action="store_true", help="Use Quality Focal Loss (continuous centerness quality targets)")
     parser.add_argument("--multiscale", action="store_true", help="Enable multi-scale training resolution jitter (512-608)")
+    parser.add_argument("--ema-decay", type=float, default=None, help="EMA decay rate (e.g. 0.997, 0.998)")
     parser.add_argument("--nms-thresh", type=float, default=0.5, help="NMS IoU threshold for evaluation (default: 0.5)")
     args = parser.parse_args()
     
     train_kwargs = {}
     if args.qfl:
         train_kwargs['use_quality_focal'] = True
+    if args.ema_decay is not None:
+        train_kwargs['ema_decay'] = args.ema_decay
     if args.image_size is not None:
         train_kwargs['image_size'] = args.image_size
     if args.focal_alpha is not None:
