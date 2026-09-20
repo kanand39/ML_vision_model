@@ -88,3 +88,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 86	233e5c8	0.713982	0.903942	4.72	DISCARD	5-min Iter 12/20: Cross-Synthesis Power Fusion (LR 7.5e-5, Ctr 0.40, Radius 2.15) on 0.7170 Record
 87	5085508	0.705229	1.072239	4.47	DISCARD	5-min Iter 13/20: Record-Breaker Cow Calibration (LR 8e-5, Radius 2.18, Reg 2.82) on 0.7170 Record
 88	b6d487d	0.716535	1.246532	4.74	DISCARD	5-min Iter 14/20: High-Fidelity Polyak EMA (decay 0.9975, LR 7.5e-5, Radius 2.18) on 0.7170 Record
+89	4149fc8	0.717852	0.744310	4.66	KEEP	5-min Iter 15/20: Record-Breaker Synthesis (decay 0.9970, Radius 2.15, LR 7.5e-5) on 0.7170 Record
