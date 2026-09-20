@@ -77,3 +77,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 75	ee876cd	0.705952	1.254375	4.43	DISCARD	5-min Architectural Advance: TAL Cross-Gating Stabilization (LR 4.5e-5) on 0.7170 Record
 76	f675502	0.711197	1.044304	4.52	DISCARD	5-min Iter 2/20: Precision Calibration (LR 6.5e-5, Reg 2.85, Radius 2.15) on 0.7170 Record
 77	e48fe45	0.707162	0.998378	4.71	DISCARD	5-min Iter 3/20: Auxiliary Centerness De-Conflict (ctr=0.35, cls=1.15, reg=2.8) on 0.7170 Record
+78	2f4353a	0.688449	0.951675	4.53	DISCARD	5-min Iter 4/20: Golden Balance (LR 8e-5, Ctr 0.38) on 0.7170 Record Basin
