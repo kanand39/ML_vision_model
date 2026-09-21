@@ -296,15 +296,7 @@ def plot_autoresearch_progress(
     plt.savefig(out_file, dpi=220, bbox_inches='tight', facecolor=fig.get_facecolor(), edgecolor='none')
     plt.close()
     
-    # Also sync to root progress.png if outputting to plots/progress.png (or vice-versa)
-    root_progress = out_file.parent.parent / "progress.png" if out_file.parent.name == "plots" else out_file.parent / "plots" / "progress.png"
-    try:
-        root_progress.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(out_file, root_progress)
-    except Exception:
-        pass
-    
-    print(f"Saved modern autoresearch plot to {out_file} (and synced {root_progress})")
+    print(f"Saved modern autoresearch plot to {out_file}")
 
 
 if __name__ == '__main__':
