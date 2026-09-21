@@ -66,7 +66,7 @@ Input Image (512×512)
 
 NovaDet utilizes an autonomous experimentation loop modeled directly after [karpathy/autoresearch](https://github.com/karpathy/autoresearch). Each experiment runs with a fixed training budget, evaluates validation mAP@0.5, automatically decides `KEEP` vs. `DISCARD`, logs to `results.tsv`, and generates the real-time progress plot below:
 
-![NovaDet Autoresearch Progress](progress.png)
+![NovaDet Autoresearch Progress](plots/progress.png)
 
 ### Benchmark Trajectory
 

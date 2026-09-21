@@ -27,7 +27,7 @@ from novadet.viz.autoresearch_plot import plot_autoresearch_progress
 
 
 TSV_PATH = PROJECT_ROOT / "results.tsv"
-PROGRESS_PNG = PROJECT_ROOT / "progress.png"
+PROGRESS_PNG = PROJECT_ROOT / "plots" / "progress.png"
 
 
 def get_current_commit() -> str:
