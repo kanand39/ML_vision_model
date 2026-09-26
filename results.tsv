@@ -96,3 +96,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 94	36da9d7	0.722115	0.986891	4.85	DISCARD	5-min Iter 20/20: Final Peak Frontier Sprint (LR 3.6e-5, decay 0.9982, Mosaic 0.30) on 0.7269 Record
 95	c79ff97	0.722852	0.893002	4.78	DISCARD	Exp 95: Differential Backbone Annealing (backbone_lr_factor 0.25, LR 3.6e-5, decay 0.9982) on 0.7269 Record
 96	1c2f8c8	0.721626	1.021336	5.09	DISCARD	Exp 96: Wide-Radius Differential Fine Anneal (Radius 2.18, Ctr 0.37, Head LR 4.2e-5, BB LR 8.4e-6)
+97	4e213fe	0.723879	1.006774	4.90	DISCARD	Exp 97: Clean-Horizon Balanced Fusion (LR 3.4e-5, BB 0.25x, Mosaic 0.25, Radius 2.18, Ctr 0.37)
