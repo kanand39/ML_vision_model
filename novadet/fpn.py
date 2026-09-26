@@ -79,7 +79,7 @@ class FPN(nn.Module):
         self.use_bifpn_skips = use_bifpn_skips
         
         if use_sppf:
-            self.sppf = SPPF(in_channels_list[-1], in_channels_list[-1])
+            self.sppf = SPPF(out_channels, out_channels)
         
         # Lateral connections (1x1 convolutions)
         self.lateral_convs = nn.ModuleList()
@@ -157,14 +157,14 @@ class FPN(nn.Module):
         """
         # Extract features in order
         feature_list = [features['C3'], features['C4'], features['C5']]
-        if self.use_sppf:
-            feature_list[-1] = self.sppf(feature_list[-1])
         
         # Apply lateral connections
         laterals = [
             lateral_conv(feat)
             for lateral_conv, feat in zip(self.lateral_convs, feature_list)
         ]
+        if self.use_sppf:
+            laterals[-1] = self.sppf(laterals[-1])
         laterals_orig = list(laterals)
         
         # Top-down pathway (from P5 to P3)

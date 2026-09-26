@@ -119,3 +119,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 117	598dd1c	0.727649	0.711089	5.17	DISCARD	Exp 117: Golden 10% Floor Cosine Anneal on Record Baseline (LR 3.5e-5, Ctr 0.37, Radius 2.16)
 118	abba8b0	0.726362	0.590480	4.95	DISCARD	Exp 118: SPPF (Spatial Pyramid Pooling Fast) Receptive Field Expansion on C5
 119	fe12df2	0.731982	0.821631	3.70	DISCARD	Exp 119: BiFPN Cross-Scale Lateral Skip Connections in Neck
+120	048f61d	0.728348	0.719403	5.22	DISCARD	Exp 120: Synergistic P5-SPPF and BiFPN Cross-Scale Fusion Neck
