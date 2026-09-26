@@ -307,13 +307,22 @@ if __name__ == '__main__':
     parser.add_argument("--pafpn", action="store_true", help="Use PANet bottom-up path aggregation network (PAFPN)")
     parser.add_argument("--tal", action="store_true", help="Use Task-Aligned cross-gating head (TOOD / TAL)")
     parser.add_argument("--qfl", action="store_true", help="Use Quality Focal Loss (continuous centerness quality targets)")
+    parser.add_argument("--backbone-lr-factor", type=float, default=None, help="Multiplier for backbone LR (e.g. 0.25)")
     parser.add_argument("--multiscale", action="store_true", help="Enable multi-scale training resolution jitter (512-608)")
     parser.add_argument("--ema-decay", type=float, default=None, help="EMA decay rate (e.g. 0.997, 0.998)")
-    parser.add_argument("--backbone-lr-factor", type=float, default=None, help="Multiplier for backbone LR (e.g. 0.25)")
     parser.add_argument("--nms-thresh", type=float, default=0.5, help="NMS IoU threshold for evaluation (default: 0.5)")
+    parser.add_argument("--fpn-overlap", action="store_true", help="Enable overlapping multi-scale FPN level object size ranges")
     args = parser.parse_args()
     
     train_kwargs = {}
+    if args.fpn_overlap:
+        train_kwargs['object_sizes_of_interest'] = [
+            [-1, 72],
+            [56, 144],
+            [112, 288],
+            [224, 512],
+            [448, 100000],
+        ]
     if args.qfl:
         train_kwargs['use_quality_focal'] = True
     if args.ema_decay is not None:
