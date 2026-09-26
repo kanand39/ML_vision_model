@@ -115,3 +115,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 113	3bef345	0.720237	0.808761	5.31	DISCARD	Exp 113: Focal Loss Modulation Calibration (Gamma 1.80, LR 3.5e-5, Ctr 0.37, Radius 2.16)
 114	6d21126	0.730330	0.793793	5.24	DISCARD	Exp 114: Horizon-Preserving Mosaic Balance (Mosaic 0.25, 4-Group AdamW, LR 3.5e-5, Ctr 0.37, Radius 2.16)
 115	8bbebeb	0.726286	0.808695	5.01	DISCARD	Exp 115: Classification Gradient Re-Balance (Cls 1.15, Reg 2.0, Ctr 0.37, Radius 2.16, LR 3.5e-5)
+116	ede2d1c	0.727904	0.571415	4.99	DISCARD	Exp 116: Active-Tail Cosine Annealing (15% Floor, 4-Group AdamW, LR 3.5e-5, Ctr 0.37, Radius 2.16)

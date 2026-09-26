@@ -447,8 +447,8 @@ class Trainer:
                 return float(step + 1) / float(warmup_batches)
             progress = float(step - warmup_batches) / float(max(1, est_batches - warmup_batches))
             progress = min(progress, 1.0)
-            # Smooth cosine decay down to 5% of peak LR (prevents freeze to 1e-9)
-            return 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * progress))
+            # Smooth cosine decay down to 15% of peak LR (maintains multi-class plasticity in final 100s)
+            return 0.15 + 0.85 * 0.5 * (1.0 + math.cos(math.pi * progress))
         
         self.scheduler = torch.optim.lr_scheduler.LambdaLR(self.optimizer, lr_lambda)
         
