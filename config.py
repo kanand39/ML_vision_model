@@ -61,6 +61,7 @@ class TrainConfig:
     
     # Optimizer
     learning_rate: float = 1e-4
+    backbone_lr_factor: float = 1.0  # Multiplier for backbone LR (e.g. 0.2 for differential LR)
     weight_decay: float = 1e-4
     momentum: float = 0.9
     

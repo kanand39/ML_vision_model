@@ -342,10 +342,23 @@ class Trainer:
             class_weights=getattr(self.config, 'class_weights', None),
         )
         
-        # Optimizer
+        # Optimizer with optional differential backbone learning rate
+        backbone_lr_factor = getattr(self.config, 'backbone_lr_factor', 1.0)
+        if backbone_lr_factor != 1.0 and hasattr(self.model, 'backbone'):
+            backbone_params = [p for p in self.model.backbone.parameters() if p.requires_grad]
+            backbone_ids = set(id(p) for p in backbone_params)
+            head_params = [p for p in self.model.parameters() if p.requires_grad and id(p) not in backbone_ids]
+            param_groups = [
+                {'params': backbone_params, 'lr': self.config.learning_rate * backbone_lr_factor},
+                {'params': head_params, 'lr': self.config.learning_rate},
+            ]
+        else:
+            param_groups = [
+                {'params': filter(lambda p: p.requires_grad, self.model.parameters()), 'lr': self.config.learning_rate}
+            ]
+        
         self.optimizer = torch.optim.AdamW(
-            filter(lambda p: p.requires_grad, self.model.parameters()),
-            lr=self.config.learning_rate,
+            param_groups,
             weight_decay=self.config.weight_decay,
         )
         
