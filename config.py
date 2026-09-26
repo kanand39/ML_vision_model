@@ -48,6 +48,12 @@ class ModelConfig:
     use_deformable: bool = False
     use_pafpn: bool = False
     use_task_aligned: bool = False
+    use_strip_conv: bool = False
+    use_rfb: bool = False
+    use_dilated_context: bool = False
+    use_scale_aware: bool = False
+    use_level_scales: bool = False
+    use_struct_context: bool = False
 
 
 # ─── Training ────────────────────────────────────────────────────────────────

@@ -53,6 +53,12 @@ class NovaDet(nn.Module):
         use_geom_centerness: bool = False,
         use_coord_attn: bool = False,
         use_residual_tower: bool = False,
+        use_strip_conv: bool = False,
+        use_rfb: bool = False,
+        use_dilated_context: bool = False,
+        use_scale_aware: bool = False,
+        use_level_scales: bool = False,
+        use_struct_context: bool = False,
     ):
         super().__init__()
         
@@ -67,6 +73,12 @@ class NovaDet(nn.Module):
         self.use_geom_centerness = use_geom_centerness
         self.use_coord_attn = use_coord_attn
         self.use_residual_tower = use_residual_tower
+        self.use_strip_conv = use_strip_conv
+        self.use_rfb = use_rfb
+        self.use_dilated_context = use_dilated_context
+        self.use_scale_aware = use_scale_aware
+        self.use_level_scales = use_level_scales
+        self.use_struct_context = use_struct_context
         
         # Backbone
         self.backbone = build_backbone(
@@ -88,11 +100,15 @@ class NovaDet(nn.Module):
         
         num_levels = self.fpn.get_num_levels()
         
-        # Attention: CBAM (and optional Coordinate Attention) at each FPN level
+        # Attention: CBAM, Coordinate Attention, Structural Context, etc.
         self.attention = MultiScaleAttention(
             channels=fpn_channels,
             num_levels=num_levels,
             use_coord_attn=use_coord_attn,
+            use_strip_conv=use_strip_conv,
+            use_dilated_context=use_dilated_context,
+            use_scale_aware=use_scale_aware,
+            use_struct_context=use_struct_context,
         )
         
         # Detection Head: FCOS-style
@@ -105,6 +121,8 @@ class NovaDet(nn.Module):
             use_task_aligned=use_task_aligned,
             use_geom_centerness=use_geom_centerness,
             use_residual_tower=use_residual_tower,
+            use_rfb=use_rfb,
+            use_level_scales=use_level_scales,
         )
     
     def forward(self, images: torch.Tensor) -> dict[str, list[torch.Tensor]]:
@@ -202,6 +220,12 @@ class NovaDet(nn.Module):
             'use_geom_centerness': getattr(self, 'use_geom_centerness', False),
             'use_coord_attn': getattr(self, 'use_coord_attn', False),
             'use_residual_tower': getattr(self, 'use_residual_tower', False),
+            'use_strip_conv': getattr(self, 'use_strip_conv', False),
+            'use_rfb': getattr(self, 'use_rfb', False),
+            'use_dilated_context': getattr(self, 'use_dilated_context', False),
+            'use_scale_aware': getattr(self, 'use_scale_aware', False),
+            'use_level_scales': getattr(self, 'use_level_scales', False),
+            'use_struct_context': getattr(self, 'use_struct_context', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -236,7 +260,19 @@ class NovaDet(nn.Module):
         use_coord_attn = checkpoint.get('use_coord_attn', has_coord_attn)
         has_res_tower = any('res_scale_cls' in k for k in checkpoint['model_state_dict'].keys())
         use_res_tower = checkpoint.get('use_residual_tower', has_res_tower)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower)
+        has_strip_conv = any('strip_conv_modules' in k for k in checkpoint['model_state_dict'].keys())
+        use_strip_conv = checkpoint.get('use_strip_conv', has_strip_conv)
+        has_rfb = any('rfb' in k for k in checkpoint['model_state_dict'].keys())
+        use_rfb = checkpoint.get('use_rfb', has_rfb)
+        has_dilated = any('dilated_context_modules' in k for k in checkpoint['model_state_dict'].keys())
+        use_dilated = checkpoint.get('use_dilated_context', has_dilated)
+        has_scale_aware = any('scale_aware' in k for k in checkpoint['model_state_dict'].keys())
+        use_scale_aware = checkpoint.get('use_scale_aware', has_scale_aware)
+        has_level_scales = any('cls_scales' in k for k in checkpoint['model_state_dict'].keys())
+        use_level_scales = checkpoint.get('use_level_scales', has_level_scales)
+        has_struct_context = any('struct_context_modules' in k for k in checkpoint['model_state_dict'].keys())
+        use_struct_context = checkpoint.get('use_struct_context', has_struct_context)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:

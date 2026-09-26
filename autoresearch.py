@@ -86,6 +86,12 @@ def run_experiment(
     use_geom_centerness: bool = False,
     use_coord_attn: bool = False,
     use_residual_tower: bool = False,
+    use_strip_conv: bool = False,
+    use_rfb: bool = False,
+    use_dilated_context: bool = False,
+    use_scale_aware: bool = False,
+    use_level_scales: bool = False,
+    use_struct_context: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     score_threshold: float = 0.05,
@@ -113,6 +119,12 @@ def run_experiment(
         use_geom_centerness: Use Dual-Tower geometric centerness feature fusion
         use_coord_attn: Use Coordinate Attention positional encoding in MultiScaleAttention
         use_residual_tower: Use Residual shortcut connection across head convolution towers
+        use_strip_conv: Use Asymmetric Strip Convolution Context in MultiScaleAttention
+        use_rfb: Use Receptive Field Block multi-dilation context in detection head
+        use_dilated_context: Use Depthwise Dilated Pyramid (D=1,2,3) in MultiScaleAttention
+        use_scale_aware: Use Scale-Aware Attention (DyHead) in MultiScaleAttention
+        use_level_scales: Use learnable per-level classification and centerness scales in FCOS head
+        use_struct_context: Use Unified Structural Context (multi-rate dilation + strip convs) with zero-init projection
         use_mosaic: Use 4-image Mosaic augmentation
         mosaic_prob: Probability of applying Mosaic (default: 0.5)
         lr: Override learning rate
@@ -125,7 +137,7 @@ def run_experiment(
     print(f"\n{'='*70}")
     print(f"AUTORESEARCH EXPERIMENT: {description}")
     print(f"Time Budget: {time_limit}s | Device: {device} | Eval batches: {eval_batches}")
-    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | PAFPN: {use_pafpn} | TAL: {use_task_aligned} | SPPF: {use_sppf} | BiFPN: {use_bifpn_skips} | GeomCtr: {use_geom_centerness} | CoordAttn: {use_coord_attn} | ResTower: {use_residual_tower} | Mosaic: {use_mosaic} (p={mosaic_prob})")
+    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | PAFPN: {use_pafpn} | TAL: {use_task_aligned} | SPPF: {use_sppf} | BiFPN: {use_bifpn_skips} | GeomCtr: {use_geom_centerness} | CoordAttn: {use_coord_attn} | ResTower: {use_residual_tower} | StripConv: {use_strip_conv} | RFB: {use_rfb} | DilatedCtx: {use_dilated_context} | ScaleAware: {use_scale_aware} | LevelScales: {use_level_scales} | StructContext: {use_struct_context} | Mosaic: {use_mosaic} (p={mosaic_prob})")
     print(f"{'='*70}\n")
     
     train_kwargs = train_config_kwargs or {}
@@ -161,6 +173,18 @@ def run_experiment(
             model_kwargs.setdefault('use_coord_attn', ckpt_has_coord or use_coord_attn)
             ckpt_has_res_tower = any('res_scale_cls' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_residual_tower', ckpt_has_res_tower or use_residual_tower)
+            ckpt_has_strip_conv = any('strip_conv_modules' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_strip_conv', ckpt_has_strip_conv or use_strip_conv)
+            ckpt_has_rfb = any('rfb' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_rfb', ckpt_has_rfb or use_rfb)
+            ckpt_has_dilated = any('dilated_context_modules' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_dilated_context', ckpt_has_dilated or use_dilated_context)
+            ckpt_has_scale_aware = any('scale_aware' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_scale_aware', ckpt_has_scale_aware or use_scale_aware)
+            ckpt_has_level_scales = any('cls_scales' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_level_scales', ckpt_has_level_scales or use_level_scales)
+            ckpt_has_struct_context = any('struct_context_modules' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_struct_context', ckpt_has_struct_context or use_struct_context)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
@@ -338,6 +362,12 @@ if __name__ == '__main__':
     parser.add_argument("--geom-centerness", action="store_true", help="Use Dual-Tower geometric centerness feature fusion in head")
     parser.add_argument("--coord-attn", action="store_true", help="Use Coordinate Attention positional encoding in MultiScaleAttention")
     parser.add_argument("--res-tower", action="store_true", help="Use Residual shortcut connection across head convolution towers")
+    parser.add_argument("--strip-conv", action="store_true", help="Use Asymmetric Strip Convolution Context in MultiScaleAttention")
+    parser.add_argument("--rfb", action="store_true", help="Use Receptive Field Block multi-dilation context in detection head")
+    parser.add_argument("--dilated-context", action="store_true", help="Use Depthwise Dilated Pyramid (D=1,2,3) in MultiScaleAttention")
+    parser.add_argument("--scale-aware", action="store_true", help="Use Scale-Aware Attention (DyHead) in MultiScaleAttention")
+    parser.add_argument("--level-scales", action="store_true", help="Use learnable per-level classification and centerness scales in FCOS head")
+    parser.add_argument("--struct-context", action="store_true", help="Use Unified Structural Context (multi-rate dilation + strip convs) with zero-init projection")
     args = parser.parse_args()
     
     train_kwargs = {}
@@ -403,6 +433,18 @@ if __name__ == '__main__':
         model_kwargs['use_coord_attn'] = True
     if args.res_tower:
         model_kwargs['use_residual_tower'] = True
+    if args.strip_conv:
+        model_kwargs['use_strip_conv'] = True
+    if args.rfb:
+        model_kwargs['use_rfb'] = True
+    if args.dilated_context:
+        model_kwargs['use_dilated_context'] = True
+    if args.scale_aware:
+        model_kwargs['use_scale_aware'] = True
+    if args.level_scales:
+        model_kwargs['use_level_scales'] = True
+    if args.struct_context:
+        model_kwargs['use_struct_context'] = True
         
     run_experiment(
         description=args.desc,
@@ -418,6 +460,12 @@ if __name__ == '__main__':
         use_geom_centerness=args.geom_centerness,
         use_coord_attn=args.coord_attn,
         use_residual_tower=args.res_tower,
+        use_strip_conv=args.strip_conv,
+        use_rfb=args.rfb,
+        use_dilated_context=args.dilated_context,
+        use_scale_aware=args.scale_aware,
+        use_level_scales=args.level_scales,
+        use_struct_context=args.struct_context,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         score_threshold=args.score_thresh,

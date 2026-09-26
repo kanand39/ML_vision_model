@@ -37,6 +37,63 @@ class DeformableConvBlock(nn.Module):
         return self.act(self.norm(self.dcn(x, offset, mask)))
 
 
+class ReceptiveFieldBlock(nn.Module):
+    """
+    Receptive Field Block (RFB) inspired by human visual cortex.
+    
+    Combines multi-branch convolutions with dilated rates (d=1, d=2, d=3)
+    to simultaneously capture fine detail, intermediate context, and global context.
+    Zero-initialized residual connection ensures seamless checkpoint transfer.
+    """
+    def __init__(self, in_channels: int = 256, out_channels: int = 256):
+        super().__init__()
+        inter_channels = in_channels // 4
+        self.b0 = nn.Sequential(
+            nn.Conv2d(in_channels, inter_channels, kernel_size=1, bias=False),
+            nn.GroupNorm(8, inter_channels),
+            nn.ReLU(inplace=True),
+        )
+        self.b1 = nn.Sequential(
+            nn.Conv2d(in_channels, inter_channels, kernel_size=1, bias=False),
+            nn.GroupNorm(8, inter_channels),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(inter_channels, inter_channels, kernel_size=3, padding=1, dilation=1, bias=False),
+            nn.GroupNorm(8, inter_channels),
+            nn.ReLU(inplace=True),
+        )
+        self.b2 = nn.Sequential(
+            nn.Conv2d(in_channels, inter_channels, kernel_size=1, bias=False),
+            nn.GroupNorm(8, inter_channels),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(inter_channels, inter_channels, kernel_size=3, padding=2, dilation=2, bias=False),
+            nn.GroupNorm(8, inter_channels),
+            nn.ReLU(inplace=True),
+        )
+        self.b3 = nn.Sequential(
+            nn.Conv2d(in_channels, inter_channels, kernel_size=1, bias=False),
+            nn.GroupNorm(8, inter_channels),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(inter_channels, inter_channels, kernel_size=3, padding=3, dilation=3, bias=False),
+            nn.GroupNorm(8, inter_channels),
+            nn.ReLU(inplace=True),
+        )
+        self.out_conv = nn.Sequential(
+            nn.Conv2d(inter_channels * 4, out_channels, kernel_size=1, bias=False),
+            nn.GroupNorm(min(32, out_channels), out_channels),
+            nn.ReLU(inplace=True),
+        )
+        self.gamma = nn.Parameter(torch.zeros(1))
+        
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out0 = self.b0(x)
+        out1 = self.b1(x)
+        out2 = self.b2(x)
+        out3 = self.b3(x)
+        fused = torch.cat([out0, out1, out2, out3], dim=1)
+        out = self.out_conv(fused)
+        return x + self.gamma * out
+
+
 class FCOSHead(nn.Module):
     """
     Anchor-free detection head inspired by FCOS.
@@ -65,6 +122,8 @@ class FCOSHead(nn.Module):
         use_task_aligned: bool = False,
         use_geom_centerness: bool = False,
         use_residual_tower: bool = False,
+        use_rfb: bool = False,
+        use_level_scales: bool = False,
     ):
         super().__init__()
         self.strides = strides
@@ -72,6 +131,8 @@ class FCOSHead(nn.Module):
         self.use_task_aligned = use_task_aligned
         self.use_geom_centerness = use_geom_centerness
         self.use_residual_tower = use_residual_tower
+        self.use_rfb = use_rfb
+        self.use_level_scales = use_level_scales
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -129,11 +190,25 @@ class FCOSHead(nn.Module):
         if use_residual_tower:
             self.res_scale_cls = nn.Parameter(torch.zeros(1))
             self.res_scale_reg = nn.Parameter(torch.zeros(1))
+            
+        # Receptive Field Block multi-dilation modules
+        if use_rfb:
+            self.cls_rfb = ReceptiveFieldBlock(in_channels, in_channels)
+            self.reg_rfb = ReceptiveFieldBlock(in_channels, in_channels)
         
         # Learnable scale for bbox regression at each FPN level
         self.scales = nn.ModuleList([
             ScaleLayer(init_value=1.0) for _ in range(num_levels)
         ])
+        
+        # Learnable scale for classification and centerness at each FPN level
+        if use_level_scales:
+            self.cls_scales = nn.ModuleList([
+                ScaleLayer(init_value=1.0) for _ in range(num_levels)
+            ])
+            self.ctr_scales = nn.ModuleList([
+                ScaleLayer(init_value=1.0) for _ in range(num_levels)
+            ])
         
         self._init_weights()
     
@@ -185,6 +260,11 @@ class FCOSHead(nn.Module):
                 cls_feat = cls_feat + self.res_scale_cls * feature
                 reg_feat = reg_feat + self.res_scale_reg * feature
             
+            # Receptive Field Block multi-dilation context
+            if self.use_rfb:
+                cls_feat = self.cls_rfb(cls_feat)
+                reg_feat = self.reg_rfb(reg_feat)
+            
             # Cross-task feature interaction
             if self.use_task_aligned:
                 cls_gate = self.gate_cls(reg_feat)
@@ -193,7 +273,10 @@ class FCOSHead(nn.Module):
                 reg_feat = reg_feat + self.alpha_reg * (reg_feat * reg_gate)
             
             # Predictions
-            cls_logits.append(self.cls_logits(cls_feat))
+            if self.use_level_scales:
+                cls_logits.append(self.cls_scales[level_idx](self.cls_logits(cls_feat)))
+            else:
+                cls_logits.append(self.cls_logits(cls_feat))
             
             # Box regression with per-level scaling and stride normalization
             bbox_reg = self.scales[level_idx](self.bbox_pred(reg_feat))
@@ -202,9 +285,14 @@ class FCOSHead(nn.Module):
             
             if self.use_geom_centerness:
                 ctr_feat = cls_feat + self.alpha_ctr * reg_feat
-                centerness_preds.append(self.centerness(ctr_feat))
+                ctr_out = self.centerness(ctr_feat)
             else:
-                centerness_preds.append(self.centerness(cls_feat))
+                ctr_out = self.centerness(cls_feat)
+                
+            if self.use_level_scales:
+                centerness_preds.append(self.ctr_scales[level_idx](ctr_out))
+            else:
+                centerness_preds.append(ctr_out)
         
         return {
             'cls_logits': cls_logits,
