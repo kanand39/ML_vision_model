@@ -97,3 +97,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 95	c79ff97	0.722852	0.893002	4.78	DISCARD	Exp 95: Differential Backbone Annealing (backbone_lr_factor 0.25, LR 3.6e-5, decay 0.9982) on 0.7269 Record
 96	1c2f8c8	0.721626	1.021336	5.09	DISCARD	Exp 96: Wide-Radius Differential Fine Anneal (Radius 2.18, Ctr 0.37, Head LR 4.2e-5, BB LR 8.4e-6)
 97	4e213fe	0.723879	1.006774	4.90	DISCARD	Exp 97: Clean-Horizon Balanced Fusion (LR 3.4e-5, BB 0.25x, Mosaic 0.25, Radius 2.18, Ctr 0.37)
+98	1d3157c	0.720035	0.746182	5.00	DISCARD	Exp 98: Golden Median Synthesis (Head LR 3.8e-5, BB 0.22x, Mosaic 0.30, Radius 2.18, Ctr 0.37)
