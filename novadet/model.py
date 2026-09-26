@@ -49,6 +49,7 @@ class NovaDet(nn.Module):
         use_pafpn: bool = False,
         use_task_aligned: bool = False,
         use_sppf: bool = False,
+        use_bifpn_skips: bool = False,
     ):
         super().__init__()
         
@@ -59,6 +60,7 @@ class NovaDet(nn.Module):
         self.use_pafpn = use_pafpn
         self.use_task_aligned = use_task_aligned
         self.use_sppf = use_sppf
+        self.use_bifpn_skips = use_bifpn_skips
         
         # Backbone
         self.backbone = build_backbone(
@@ -75,6 +77,7 @@ class NovaDet(nn.Module):
             extra_levels=2,
             use_pafpn=use_pafpn,
             use_sppf=use_sppf,
+            use_bifpn_skips=use_bifpn_skips,
         )
         
         num_levels = self.fpn.get_num_levels()
@@ -186,6 +189,7 @@ class NovaDet(nn.Module):
             'use_pafpn': getattr(self, 'use_pafpn', False),
             'use_task_aligned': getattr(self, 'use_task_aligned', False),
             'use_sppf': getattr(self, 'use_sppf', False),
+            'use_bifpn_skips': getattr(self, 'use_bifpn_skips', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -212,7 +216,9 @@ class NovaDet(nn.Module):
         use_tal = checkpoint.get('use_task_aligned', has_tal)
         has_sppf = any('sppf' in k for k in checkpoint['model_state_dict'].keys())
         use_sppf = checkpoint.get('use_sppf', has_sppf)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf)
+        has_bifpn_skips = any('bifpn_betas' in k for k in checkpoint['model_state_dict'].keys())
+        use_bifpn_skips = checkpoint.get('use_bifpn_skips', has_bifpn_skips)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:

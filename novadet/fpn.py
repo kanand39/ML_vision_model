@@ -68,6 +68,7 @@ class FPN(nn.Module):
         extra_levels: int = 2,
         use_pafpn: bool = False,
         use_sppf: bool = False,
+        use_bifpn_skips: bool = False,
     ):
         super().__init__()
         
@@ -75,6 +76,7 @@ class FPN(nn.Module):
         self.extra_levels = extra_levels
         self.use_pafpn = use_pafpn
         self.use_sppf = use_sppf
+        self.use_bifpn_skips = use_bifpn_skips
         
         if use_sppf:
             self.sppf = SPPF(in_channels_list[-1], in_channels_list[-1])
@@ -126,6 +128,12 @@ class FPN(nn.Module):
                 nn.Parameter(torch.zeros(1))
                 for _ in range(num_total_levels - 1)
             ])
+            # BiFPN lateral skip residual scales (for P4, P5 nodes)
+            if use_bifpn_skips:
+                self.bifpn_betas = nn.ParameterList([
+                    nn.Parameter(torch.zeros(1))
+                    for _ in range(len(in_channels_list) - 1)
+                ])
         
         self._init_weights()
     
@@ -157,6 +165,7 @@ class FPN(nn.Module):
             lateral_conv(feat)
             for lateral_conv, feat in zip(self.lateral_convs, feature_list)
         ]
+        laterals_orig = list(laterals)
         
         # Top-down pathway (from P5 to P3)
         for i in range(len(laterals) - 1, 0, -1):
@@ -186,11 +195,15 @@ class FPN(nn.Module):
         if not self.use_pafpn:
             return outputs  # [P3, P4, P5, P6, P7]
         
-        # Bottom-up PANet pathway: propagate fine localization features up
+        # Bottom-up PANet/BiFPN pathway: propagate fine localization features up
         pafpn_outputs = [outputs[0]]
         for i in range(1, len(outputs)):
             downsampled = self.downsample_convs[i - 1](pafpn_outputs[-1])
-            fused = self.pafpn_convs[i - 1](outputs[i] + downsampled)
+            if self.use_bifpn_skips and (i - 1) < len(self.bifpn_betas):
+                in_feat = outputs[i] + downsampled + self.bifpn_betas[i - 1] * laterals_orig[i]
+            else:
+                in_feat = outputs[i] + downsampled
+            fused = self.pafpn_convs[i - 1](in_feat)
             n_i = outputs[i] + self.gammas[i - 1] * fused
             pafpn_outputs.append(n_i)
         
