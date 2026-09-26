@@ -133,3 +133,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 131	87093d2	0.739235	0.841588	4.47	KEEP	Exp 131: Unified Structural Context (Dilation + Strip with Zero-Init Proj) on Grand Unified Base
 132	6684ef6	0.727122	0.609090	4.73	DISCARD	Exp 132: Deep Consolidation of Unified Structural Context on 0.7392 Record (LR 2.8e-5)
 133	b3a787d	0.731304	0.849425	5.15	DISCARD	Exp 133: Cross-Task Geometric Centerness Adapter on 0.7392 Record Base
+134	88e8419	0.734792	0.725635	4.58	DISCARD	Exp 134: 15-Minute Deep Harvest on 0.7392 Record Architecture (~2 Full Epochs)
