@@ -132,3 +132,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 130	d983d21	0.719990	0.603323	4.77	DISCARD	Exp 130: Multi-Task Level Scale Modulation (cls, reg, ctr) on Grand Unified Base
 131	87093d2	0.739235	0.841588	4.47	KEEP	Exp 131: Unified Structural Context (Dilation + Strip with Zero-Init Proj) on Grand Unified Base
 132	6684ef6	0.727122	0.609090	4.73	DISCARD	Exp 132: Deep Consolidation of Unified Structural Context on 0.7392 Record (LR 2.8e-5)
+133	b3a787d	0.731304	0.849425	5.15	DISCARD	Exp 133: Cross-Task Geometric Centerness Adapter on 0.7392 Record Base
