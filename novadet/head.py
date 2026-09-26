@@ -64,12 +64,14 @@ class FCOSHead(nn.Module):
         use_deformable: bool = False,
         use_task_aligned: bool = False,
         use_geom_centerness: bool = False,
+        use_residual_tower: bool = False,
     ):
         super().__init__()
         self.strides = strides
         self.use_deformable = use_deformable
         self.use_task_aligned = use_task_aligned
         self.use_geom_centerness = use_geom_centerness
+        self.use_residual_tower = use_residual_tower
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -122,6 +124,11 @@ class FCOSHead(nn.Module):
         # Dual-Tower geometric centerness fusion scale
         if use_geom_centerness:
             self.alpha_ctr = nn.Parameter(torch.zeros(1))
+            
+        # Residual tower highway connections
+        if use_residual_tower:
+            self.res_scale_cls = nn.Parameter(torch.zeros(1))
+            self.res_scale_reg = nn.Parameter(torch.zeros(1))
         
         # Learnable scale for bbox regression at each FPN level
         self.scales = nn.ModuleList([
@@ -172,6 +179,11 @@ class FCOSHead(nn.Module):
             # Shared towers
             cls_feat = self.cls_tower(feature)
             reg_feat = self.reg_tower(feature)
+            
+            # Residual tower highway connection
+            if self.use_residual_tower:
+                cls_feat = cls_feat + self.res_scale_cls * feature
+                reg_feat = reg_feat + self.res_scale_reg * feature
             
             # Cross-task feature interaction
             if self.use_task_aligned:
