@@ -342,31 +342,47 @@ class Trainer:
             class_weights=getattr(self.config, 'class_weights', None),
         )
         
-        # Optimizer with decoupled weight decay for 1D/bias/norm/scale parameters
+        # Optimizer with consolidated decoupled weight decay
         backbone_lr_factor = getattr(self.config, 'backbone_lr_factor', 1.0)
         backbone_ids = set()
         if hasattr(self.model, 'backbone'):
             backbone_ids = set(id(p) for p in self.model.backbone.parameters())
         
-        param_groups = []
+        decay_params = []
+        no_decay_params = []
+        scale_params = []
+        backbone_decay_params = []
+        backbone_no_decay_params = []
+        
         for name, param in self.model.named_parameters():
             if not param.requires_grad:
                 continue
             is_backbone = id(param) in backbone_ids
-            base_lr = self.config.learning_rate * (backbone_lr_factor if is_backbone else 1.0)
-            
-            # Scalar gates/scales need calibrated LR to adapt smoothly without sudden scale jumps
             is_scale_scalar = 'gamma' in name or 'alpha' in name
+            is_no_decay = param.ndim <= 1 or name.endswith('.bias') or 'scale' in name
+            
             if is_scale_scalar:
-                base_lr = base_lr * 2.0
-                
-            is_no_decay = param.ndim <= 1 or name.endswith('.bias') or 'gamma' in name or 'scale' in name
-            wd = 0.0 if is_no_decay else self.config.weight_decay
-            param_groups.append({
-                'params': [param],
-                'lr': base_lr,
-                'weight_decay': wd,
-            })
+                scale_params.append(param)
+            elif is_backbone:
+                if is_no_decay:
+                    backbone_no_decay_params.append(param)
+                else:
+                    backbone_decay_params.append(param)
+            else:
+                if is_no_decay:
+                    no_decay_params.append(param)
+                else:
+                    decay_params.append(param)
+        
+        param_groups = [
+            {'params': decay_params, 'lr': self.config.learning_rate, 'weight_decay': self.config.weight_decay},
+            {'params': no_decay_params, 'lr': self.config.learning_rate, 'weight_decay': 0.0},
+            {'params': scale_params, 'lr': self.config.learning_rate * 2.0, 'weight_decay': 0.0},
+        ]
+        if backbone_decay_params:
+            param_groups.append({'params': backbone_decay_params, 'lr': self.config.learning_rate * backbone_lr_factor, 'weight_decay': self.config.weight_decay})
+        if backbone_no_decay_params:
+            param_groups.append({'params': backbone_no_decay_params, 'lr': self.config.learning_rate * backbone_lr_factor, 'weight_decay': 0.0})
         
         self.optimizer = torch.optim.AdamW(param_groups)
         

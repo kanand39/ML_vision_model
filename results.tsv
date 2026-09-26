@@ -110,3 +110,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 108	1ee5c80	0.733004	0.769219	4.98	DISCARD	Exp 108: Calibrated Decoupled Regularization on Record Baseline (2x Scale LR, Ctr 0.37, Radius 2.16, LR 3.5e-5)
 109	b167a56	0.729752	0.716438	4.71	DISCARD	Exp 109: Multi-Scale FPN Overlapping Receptive Fields on Decoupled Record Baseline
 110	ce10dfe	0.731723	0.704189	4.96	DISCARD	Exp 110: Asymmetric Surgical FPN Scale Partition (Clean P3 + Overlapping P4-P6)
+111	6605638	0.727491	0.720546	5.07	DISCARD	Exp 111: Full-Throughput Consolidated Decoupled Anneal (Clean FPN, 4-Group AdamW, Ctr 0.37, Radius 2.16)
