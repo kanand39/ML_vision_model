@@ -107,3 +107,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 105	f7cc4fc	0.731856	0.952785	4.62	DISCARD	Exp 105: Harmonized Centerness Balance (Ctr 0.385, Radius 2.16, LR 3.5e-5, Mosaic 0.30)
 106	469c709	0.717715	0.842501	4.86	DISCARD	Exp 106: Task-Aligned Cross-Task Interaction Head (TAL + PAFPN, LR 4.0e-5, Ctr 0.38, Radius 2.16)
 107	1f5a3c8	0.726966	0.880503	4.90	DISCARD	Exp 107: Decoupled Norm/Scale Weight Decay + PAFPN Bottom-Up Pathway Activation
+108	1ee5c80	0.733004	0.769219	4.98	DISCARD	Exp 108: Calibrated Decoupled Regularization on Record Baseline (2x Scale LR, Ctr 0.37, Radius 2.16, LR 3.5e-5)

@@ -355,10 +355,10 @@ class Trainer:
             is_backbone = id(param) in backbone_ids
             base_lr = self.config.learning_rate * (backbone_lr_factor if is_backbone else 1.0)
             
-            # Scalar gates/scales need higher LR to adapt within fast 5-min runs
+            # Scalar gates/scales need calibrated LR to adapt smoothly without sudden scale jumps
             is_scale_scalar = 'gamma' in name or 'alpha' in name
             if is_scale_scalar:
-                base_lr = base_lr * 5.0
+                base_lr = base_lr * 2.0
                 
             is_no_decay = param.ndim <= 1 or name.endswith('.bias') or 'gamma' in name or 'scale' in name
             wd = 0.0 if is_no_decay else self.config.weight_decay
