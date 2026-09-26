@@ -124,3 +124,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 122	344e4bb	0.733403	0.658403	5.00	DISCARD	Exp 122: Coordinate Attention (2D Spatial Positional Encoding) with BiFPN Neck
 123	caa549c	0.736613	0.619777	5.12	KEEP	Exp 123: Grand Unified Architecture (P5-SPPF + BiFPN Skips + CoordAttn)
 124	a6ccb82	0.735324	0.825009	5.29	DISCARD	Exp 124: Residual Head Tower Gradient Highway on Record 0.7366 Base
+125	2afcee2	0.733952	0.632590	4.98	DISCARD	Exp 125: Asymmetric Strip Convolution Context (1x5 + 5x1) on Grand Unified Architecture
