@@ -104,3 +104,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 102	ed8c627	0.734379	1.295845	5.01	KEEP	Exp 102: Centerness De-Conflict on 0.7264 Frontier (LR 3.5e-5, Ctr 0.37, Radius 2.16, decay 0.9980)
 103	e2f9e3d	0.728091	0.964345	5.00	DISCARD	Exp 103: Second-Stage Precision Anneal on NEW 0.7344 Record (LR 2.8e-5, decay 0.9982, Radius 2.16)
 104	dc05677	0.722289	0.913477	4.74	DISCARD	Exp 104: CIoU Box Regression Sharpening with Backbone Decoupling (reg 2.4, BB 0.25x, LR 3.5e-5, Ctr 0.37, Radius 2.16)
+105	f7cc4fc	0.731856	0.952785	4.62	DISCARD	Exp 105: Harmonized Centerness Balance (Ctr 0.385, Radius 2.16, LR 3.5e-5, Mosaic 0.30)
