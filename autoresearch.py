@@ -81,6 +81,7 @@ def run_experiment(
     use_deformable: bool = False,
     use_pafpn: bool = False,
     use_task_aligned: bool = False,
+    use_sppf: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     score_threshold: float = 0.05,
@@ -103,6 +104,7 @@ def run_experiment(
         use_deformable: Use deformable convs in detection head
         use_pafpn: Use PANet bottom-up path aggregation network
         use_task_aligned: Use cross-task feature interaction in detection head
+        use_sppf: Use Spatial Pyramid Pooling - Fast (SPPF) on C5
         use_mosaic: Use 4-image Mosaic augmentation
         mosaic_prob: Probability of applying Mosaic (default: 0.5)
         lr: Override learning rate
@@ -115,7 +117,7 @@ def run_experiment(
     print(f"\n{'='*70}")
     print(f"AUTORESEARCH EXPERIMENT: {description}")
     print(f"Time Budget: {time_limit}s | Device: {device} | Eval batches: {eval_batches}")
-    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | PAFPN: {use_pafpn} | TAL: {use_task_aligned} | Mosaic: {use_mosaic} (p={mosaic_prob})")
+    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | PAFPN: {use_pafpn} | TAL: {use_task_aligned} | SPPF: {use_sppf} | Mosaic: {use_mosaic} (p={mosaic_prob})")
     print(f"{'='*70}\n")
     
     train_kwargs = train_config_kwargs or {}
@@ -141,6 +143,8 @@ def run_experiment(
             model_kwargs.setdefault('use_pafpn', ckpt_has_pafpn or use_pafpn)
             ckpt_has_tal = any('gate_cls' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_task_aligned', ckpt_has_tal or use_task_aligned)
+            ckpt_has_sppf = any('sppf' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_sppf', ckpt_has_sppf or use_sppf)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
@@ -313,6 +317,7 @@ if __name__ == '__main__':
     parser.add_argument("--nms-thresh", type=float, default=0.5, help="NMS IoU threshold for evaluation (default: 0.5)")
     parser.add_argument("--fpn-overlap", action="store_true", help="Enable overlapping multi-scale FPN level object size ranges")
     parser.add_argument("--fpn-surgical", action="store_true", help="Clean P3 + Overlapping P4/P5/P6 surgical ranges")
+    parser.add_argument("--sppf", action="store_true", help="Use Spatial Pyramid Pooling - Fast (SPPF) on C5 features")
     args = parser.parse_args()
     
     train_kwargs = {}
@@ -368,6 +373,8 @@ if __name__ == '__main__':
         model_kwargs['use_pafpn'] = True
     if args.tal:
         model_kwargs['use_task_aligned'] = True
+    if args.sppf:
+        model_kwargs['use_sppf'] = True
         
     run_experiment(
         description=args.desc,
@@ -378,6 +385,7 @@ if __name__ == '__main__':
         use_deformable=args.deformable,
         use_pafpn=args.pafpn,
         use_task_aligned=args.tal,
+        use_sppf=args.sppf,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         score_threshold=args.score_thresh,

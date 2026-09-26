@@ -48,6 +48,7 @@ class NovaDet(nn.Module):
         use_deformable: bool = False,
         use_pafpn: bool = False,
         use_task_aligned: bool = False,
+        use_sppf: bool = False,
     ):
         super().__init__()
         
@@ -57,6 +58,7 @@ class NovaDet(nn.Module):
         self.use_deformable = use_deformable
         self.use_pafpn = use_pafpn
         self.use_task_aligned = use_task_aligned
+        self.use_sppf = use_sppf
         
         # Backbone
         self.backbone = build_backbone(
@@ -72,6 +74,7 @@ class NovaDet(nn.Module):
             out_channels=fpn_channels,
             extra_levels=2,
             use_pafpn=use_pafpn,
+            use_sppf=use_sppf,
         )
         
         num_levels = self.fpn.get_num_levels()
@@ -182,6 +185,7 @@ class NovaDet(nn.Module):
             'use_deformable': getattr(self, 'use_deformable', False),
             'use_pafpn': getattr(self, 'use_pafpn', False),
             'use_task_aligned': getattr(self, 'use_task_aligned', False),
+            'use_sppf': getattr(self, 'use_sppf', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -206,7 +210,9 @@ class NovaDet(nn.Module):
         use_pafpn = checkpoint.get('use_pafpn', has_pafpn)
         has_tal = any('gate_cls' in k for k in checkpoint['model_state_dict'].keys())
         use_tal = checkpoint.get('use_task_aligned', has_tal)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal)
+        has_sppf = any('sppf' in k for k in checkpoint['model_state_dict'].keys())
+        use_sppf = checkpoint.get('use_sppf', has_sppf)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:

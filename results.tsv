@@ -117,3 +117,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 115	8bbebeb	0.726286	0.808695	5.01	DISCARD	Exp 115: Classification Gradient Re-Balance (Cls 1.15, Reg 2.0, Ctr 0.37, Radius 2.16, LR 3.5e-5)
 116	ede2d1c	0.727904	0.571415	4.99	DISCARD	Exp 116: Active-Tail Cosine Annealing (15% Floor, 4-Group AdamW, LR 3.5e-5, Ctr 0.37, Radius 2.16)
 117	598dd1c	0.727649	0.711089	5.17	DISCARD	Exp 117: Golden 10% Floor Cosine Anneal on Record Baseline (LR 3.5e-5, Ctr 0.37, Radius 2.16)
+118	abba8b0	0.726362	0.590480	4.95	DISCARD	Exp 118: SPPF (Spatial Pyramid Pooling Fast) Receptive Field Expansion on C5

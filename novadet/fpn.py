@@ -11,6 +11,38 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+class SPPF(nn.Module):
+    """
+    Spatial Pyramid Pooling - Fast (SPPF) module.
+    
+    Expands receptive field at C5 via cascaded max pooling layers
+    (equivalent to 5x5, 9x9, 13x13 pooling) with zero-initialized residual connection.
+    Captures multi-scale contextual information for large and composite objects
+    without sacrificing spatial resolution or disrupting pretrained representations.
+    """
+    def __init__(self, in_channels: int, out_channels: int, pool_size: int = 5):
+        super().__init__()
+        mid_channels = in_channels // 2
+        self.cv1 = nn.Conv2d(in_channels, mid_channels, kernel_size=1, bias=False)
+        self.gn1 = nn.GroupNorm(min(32, mid_channels), mid_channels)
+        self.act1 = nn.ReLU(inplace=True)
+        self.pool = nn.MaxPool2d(kernel_size=pool_size, stride=1, padding=pool_size // 2)
+        self.cv2 = nn.Conv2d(mid_channels * 4, out_channels, kernel_size=1, bias=False)
+        self.gn2 = nn.GroupNorm(min(32, out_channels), out_channels)
+        self.act2 = nn.ReLU(inplace=True)
+        # Zero-initialized residual scale for seamless transfer
+        self.gamma = nn.Parameter(torch.zeros(1))
+        
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x_proj = self.act1(self.gn1(self.cv1(x)))
+        y1 = self.pool(x_proj)
+        y2 = self.pool(y1)
+        y3 = self.pool(y2)
+        fused = torch.cat([x_proj, y1, y2, y3], dim=1)
+        out = self.act2(self.gn2(self.cv2(fused)))
+        return x + self.gamma * out
+
+
 class FPN(nn.Module):
     """
     Feature Pyramid Network producing P3-P7 from C3-C5.
@@ -25,6 +57,8 @@ class FPN(nn.Module):
         in_channels_list: Input channels from backbone [C3, C4, C5]
         out_channels: Output channels for all FPN levels (default: 256)
         extra_levels: Number of extra downsampled levels (default: 2 for P6, P7)
+        use_pafpn: Use PANet bottom-up path aggregation network
+        use_sppf: Use Spatial Pyramid Pooling - Fast on C5
     """
     
     def __init__(
@@ -33,12 +67,17 @@ class FPN(nn.Module):
         out_channels: int = 256,
         extra_levels: int = 2,
         use_pafpn: bool = False,
+        use_sppf: bool = False,
     ):
         super().__init__()
         
         self.out_channels = out_channels
         self.extra_levels = extra_levels
         self.use_pafpn = use_pafpn
+        self.use_sppf = use_sppf
+        
+        if use_sppf:
+            self.sppf = SPPF(in_channels_list[-1], in_channels_list[-1])
         
         # Lateral connections (1x1 convolutions)
         self.lateral_convs = nn.ModuleList()
@@ -110,6 +149,8 @@ class FPN(nn.Module):
         """
         # Extract features in order
         feature_list = [features['C3'], features['C4'], features['C5']]
+        if self.use_sppf:
+            feature_list[-1] = self.sppf(feature_list[-1])
         
         # Apply lateral connections
         laterals = [
