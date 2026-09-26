@@ -100,3 +100,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 98	1d3157c	0.720035	0.746182	5.00	DISCARD	Exp 98: Golden Median Synthesis (Head LR 3.8e-5, BB 0.22x, Mosaic 0.30, Radius 2.18, Ctr 0.37)
 99	4c99e05	0.720461	0.960038	5.10	DISCARD	Exp 99: High-Fidelity Micro-Anneal on Record Basin (LR 2.2e-5, decay 0.9985, Radius 2.15, Mosaic 0.28)
 100	65a206c	0.702242	1.180934	4.33	DISCARD	Exp 100: Milestone Basin-Escape Burst (LR 7.2e-5, decay 0.9970, Radius 2.15, Mosaic 0.32)
+101	ed80ee0	0.726420	1.192160	5.02	DISCARD	Exp 101: Post-Burst Cooling Anneal (LR 3.5e-5, decay 0.9980, Radius 2.15, Mosaic 0.30)
