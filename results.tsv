@@ -122,3 +122,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 120	048f61d	0.728348	0.719403	5.22	DISCARD	Exp 120: Synergistic P5-SPPF and BiFPN Cross-Scale Fusion Neck
 121	d361912	0.724873	0.648660	5.31	DISCARD	Exp 121: Dual-Tower Geometric Centerness Head with BiFPN Neck
 122	344e4bb	0.733403	0.658403	5.00	DISCARD	Exp 122: Coordinate Attention (2D Spatial Positional Encoding) with BiFPN Neck
+123	caa549c	0.736613	0.619777	5.12	KEEP	Exp 123: Grand Unified Architecture (P5-SPPF + BiFPN Skips + CoordAttn)
