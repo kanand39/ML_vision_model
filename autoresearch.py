@@ -312,10 +312,19 @@ if __name__ == '__main__':
     parser.add_argument("--ema-decay", type=float, default=None, help="EMA decay rate (e.g. 0.997, 0.998)")
     parser.add_argument("--nms-thresh", type=float, default=0.5, help="NMS IoU threshold for evaluation (default: 0.5)")
     parser.add_argument("--fpn-overlap", action="store_true", help="Enable overlapping multi-scale FPN level object size ranges")
+    parser.add_argument("--fpn-surgical", action="store_true", help="Clean P3 + Overlapping P4/P5/P6 surgical ranges")
     args = parser.parse_args()
     
     train_kwargs = {}
-    if args.fpn_overlap:
+    if args.fpn_surgical:
+        train_kwargs['object_sizes_of_interest'] = [
+            [-1, 64],
+            [64, 144],
+            [120, 288],
+            [240, 512],
+            [480, 100000],
+        ]
+    elif args.fpn_overlap:
         train_kwargs['object_sizes_of_interest'] = [
             [-1, 72],
             [56, 144],
