@@ -84,6 +84,7 @@ def run_experiment(
     use_sppf: bool = False,
     use_bifpn_skips: bool = False,
     use_geom_centerness: bool = False,
+    use_coord_attn: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     score_threshold: float = 0.05,
@@ -109,6 +110,7 @@ def run_experiment(
         use_sppf: Use Spatial Pyramid Pooling - Fast (SPPF) on C5
         use_bifpn_skips: Use BiFPN cross-scale lateral skip connections in neck
         use_geom_centerness: Use Dual-Tower geometric centerness feature fusion
+        use_coord_attn: Use Coordinate Attention positional encoding in MultiScaleAttention
         use_mosaic: Use 4-image Mosaic augmentation
         mosaic_prob: Probability of applying Mosaic (default: 0.5)
         lr: Override learning rate
@@ -121,7 +123,7 @@ def run_experiment(
     print(f"\n{'='*70}")
     print(f"AUTORESEARCH EXPERIMENT: {description}")
     print(f"Time Budget: {time_limit}s | Device: {device} | Eval batches: {eval_batches}")
-    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | PAFPN: {use_pafpn} | TAL: {use_task_aligned} | SPPF: {use_sppf} | BiFPN: {use_bifpn_skips} | GeomCtr: {use_geom_centerness} | Mosaic: {use_mosaic} (p={mosaic_prob})")
+    print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | PAFPN: {use_pafpn} | TAL: {use_task_aligned} | SPPF: {use_sppf} | BiFPN: {use_bifpn_skips} | GeomCtr: {use_geom_centerness} | CoordAttn: {use_coord_attn} | Mosaic: {use_mosaic} (p={mosaic_prob})")
     print(f"{'='*70}\n")
     
     train_kwargs = train_config_kwargs or {}
@@ -153,6 +155,8 @@ def run_experiment(
             model_kwargs.setdefault('use_bifpn_skips', ckpt_has_bifpn or use_bifpn_skips)
             ckpt_has_geom_ctr = any('alpha_ctr' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_geom_centerness', ckpt_has_geom_ctr or use_geom_centerness)
+            ckpt_has_coord = any('coord_attn_modules' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_coord_attn', ckpt_has_coord or use_coord_attn)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
@@ -328,6 +332,7 @@ if __name__ == '__main__':
     parser.add_argument("--sppf", action="store_true", help="Use Spatial Pyramid Pooling - Fast (SPPF) on C5 features")
     parser.add_argument("--bifpn-skips", action="store_true", help="Use BiFPN cross-scale lateral skip connections in neck")
     parser.add_argument("--geom-centerness", action="store_true", help="Use Dual-Tower geometric centerness feature fusion in head")
+    parser.add_argument("--coord-attn", action="store_true", help="Use Coordinate Attention positional encoding in MultiScaleAttention")
     args = parser.parse_args()
     
     train_kwargs = {}
@@ -389,6 +394,8 @@ if __name__ == '__main__':
         model_kwargs['use_bifpn_skips'] = True
     if args.geom_centerness:
         model_kwargs['use_geom_centerness'] = True
+    if args.coord_attn:
+        model_kwargs['use_coord_attn'] = True
         
     run_experiment(
         description=args.desc,
@@ -402,6 +409,7 @@ if __name__ == '__main__':
         use_sppf=args.sppf,
         use_bifpn_skips=args.bifpn_skips,
         use_geom_centerness=args.geom_centerness,
+        use_coord_attn=args.coord_attn,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         score_threshold=args.score_thresh,

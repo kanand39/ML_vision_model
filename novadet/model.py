@@ -51,6 +51,7 @@ class NovaDet(nn.Module):
         use_sppf: bool = False,
         use_bifpn_skips: bool = False,
         use_geom_centerness: bool = False,
+        use_coord_attn: bool = False,
     ):
         super().__init__()
         
@@ -63,6 +64,7 @@ class NovaDet(nn.Module):
         self.use_sppf = use_sppf
         self.use_bifpn_skips = use_bifpn_skips
         self.use_geom_centerness = use_geom_centerness
+        self.use_coord_attn = use_coord_attn
         
         # Backbone
         self.backbone = build_backbone(
@@ -84,10 +86,11 @@ class NovaDet(nn.Module):
         
         num_levels = self.fpn.get_num_levels()
         
-        # Attention: CBAM at each FPN level
+        # Attention: CBAM (and optional Coordinate Attention) at each FPN level
         self.attention = MultiScaleAttention(
             channels=fpn_channels,
             num_levels=num_levels,
+            use_coord_attn=use_coord_attn,
         )
         
         # Detection Head: FCOS-style
@@ -194,6 +197,7 @@ class NovaDet(nn.Module):
             'use_sppf': getattr(self, 'use_sppf', False),
             'use_bifpn_skips': getattr(self, 'use_bifpn_skips', False),
             'use_geom_centerness': getattr(self, 'use_geom_centerness', False),
+            'use_coord_attn': getattr(self, 'use_coord_attn', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -224,7 +228,9 @@ class NovaDet(nn.Module):
         use_bifpn_skips = checkpoint.get('use_bifpn_skips', has_bifpn_skips)
         has_geom_ctr = any('alpha_ctr' in k for k in checkpoint['model_state_dict'].keys())
         use_geom_ctr = checkpoint.get('use_geom_centerness', has_geom_ctr)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr)
+        has_coord_attn = any('coord_attn_modules' in k for k in checkpoint['model_state_dict'].keys())
+        use_coord_attn = checkpoint.get('use_coord_attn', has_coord_attn)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:

@@ -125,22 +125,63 @@ class CBAM(nn.Module):
         return x
 
 
+class CoordAttention(nn.Module):
+    """
+    Coordinate Attention for Efficient Mobile Network Design (Hou et al., CVPR 2021).
+    
+    Factorizes 2D global spatial pooling into two 1D directional feature encodings
+    along horizontal and vertical directions. Preserves precise positional coordinate
+    information for spatial localization of bounding boxes with zero-initialized residual gate.
+    """
+    def __init__(self, channels: int = 256, reduction: int = 16):
+        super().__init__()
+        mid_channels = max(8, channels // reduction)
+        self.conv1 = nn.Conv2d(channels, mid_channels, kernel_size=1, bias=False)
+        self.bn1 = nn.GroupNorm(min(16, mid_channels), mid_channels)
+        self.act1 = nn.ReLU(inplace=True)
+        self.conv_h = nn.Conv2d(mid_channels, channels, kernel_size=1, bias=False)
+        self.conv_w = nn.Conv2d(mid_channels, channels, kernel_size=1, bias=False)
+        # Zero-initialized residual scale for lossless checkpoint transfer
+        self.gamma = nn.Parameter(torch.zeros(1))
+        
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        identity = x
+        b, c, h, w = x.shape
+        x_h = x.mean(dim=3, keepdim=True)
+        x_w = x.mean(dim=2, keepdim=True).permute(0, 1, 3, 2)
+        y = torch.cat([x_h, x_w], dim=2)
+        y = self.act1(self.bn1(self.conv1(y)))
+        y_h, y_w = torch.split(y, [h, w], dim=2)
+        y_w = y_w.permute(0, 1, 3, 2)
+        a_h = torch.sigmoid(self.conv_h(y_h))
+        a_w = torch.sigmoid(self.conv_w(y_w))
+        out = identity * a_h * a_w
+        return identity + self.gamma * (out - identity)
+
+
 class MultiScaleAttention(nn.Module):
     """
-    Apply CBAM attention to each FPN level independently.
+    Apply CBAM and optional Coordinate Attention to each FPN level.
     
     Args:
         channels: Number of channels (same for all FPN levels)
         num_levels: Number of FPN levels
         reduction: Channel reduction ratio (default: 16)
+        use_coord_attn: Use Coordinate Attention module for precise positional encoding
     """
     
-    def __init__(self, channels: int, num_levels: int, reduction: int = 16):
+    def __init__(self, channels: int, num_levels: int, reduction: int = 16, use_coord_attn: bool = False):
         super().__init__()
+        self.use_coord_attn = use_coord_attn
         
         self.attention_modules = nn.ModuleList([
             CBAM(channels, reduction) for _ in range(num_levels)
         ])
+        
+        if use_coord_attn:
+            self.coord_attn_modules = nn.ModuleList([
+                CoordAttention(channels, reduction) for _ in range(num_levels)
+            ])
     
     def forward(self, features: list[torch.Tensor]) -> list[torch.Tensor]:
         """
@@ -151,6 +192,11 @@ class MultiScaleAttention(nn.Module):
         Returns:
             List of attention-refined feature tensors
         """
-        return [
+        out = [
             attn(feat) for attn, feat in zip(self.attention_modules, features)
         ]
+        if self.use_coord_attn:
+            out = [
+                c_attn(feat) for c_attn, feat in zip(self.coord_attn_modules, out)
+            ]
+        return out
