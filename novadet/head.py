@@ -63,11 +63,13 @@ class FCOSHead(nn.Module):
         strides: tuple = (8, 16, 32, 64, 128),
         use_deformable: bool = False,
         use_task_aligned: bool = False,
+        use_geom_centerness: bool = False,
     ):
         super().__init__()
         self.strides = strides
         self.use_deformable = use_deformable
         self.use_task_aligned = use_task_aligned
+        self.use_geom_centerness = use_geom_centerness
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -116,6 +118,10 @@ class FCOSHead(nn.Module):
         self.cls_logits = nn.Conv2d(in_channels, num_classes, kernel_size=3, padding=1)
         self.bbox_pred = nn.Conv2d(in_channels, 4, kernel_size=3, padding=1)
         self.centerness = nn.Conv2d(in_channels, 1, kernel_size=3, padding=1)
+        
+        # Dual-Tower geometric centerness fusion scale
+        if use_geom_centerness:
+            self.alpha_ctr = nn.Parameter(torch.zeros(1))
         
         # Learnable scale for bbox regression at each FPN level
         self.scales = nn.ModuleList([
@@ -182,7 +188,11 @@ class FCOSHead(nn.Module):
             stride = self.strides[level_idx] if level_idx < len(self.strides) else 8
             bbox_preds.append(torch.exp(bbox_reg.clamp(-5.0, 5.0)) * stride)
             
-            centerness_preds.append(self.centerness(cls_feat))
+            if self.use_geom_centerness:
+                ctr_feat = cls_feat + self.alpha_ctr * reg_feat
+                centerness_preds.append(self.centerness(ctr_feat))
+            else:
+                centerness_preds.append(self.centerness(cls_feat))
         
         return {
             'cls_logits': cls_logits,

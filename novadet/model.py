@@ -50,6 +50,7 @@ class NovaDet(nn.Module):
         use_task_aligned: bool = False,
         use_sppf: bool = False,
         use_bifpn_skips: bool = False,
+        use_geom_centerness: bool = False,
     ):
         super().__init__()
         
@@ -61,6 +62,7 @@ class NovaDet(nn.Module):
         self.use_task_aligned = use_task_aligned
         self.use_sppf = use_sppf
         self.use_bifpn_skips = use_bifpn_skips
+        self.use_geom_centerness = use_geom_centerness
         
         # Backbone
         self.backbone = build_backbone(
@@ -96,6 +98,7 @@ class NovaDet(nn.Module):
             num_levels=num_levels,
             use_deformable=use_deformable,
             use_task_aligned=use_task_aligned,
+            use_geom_centerness=use_geom_centerness,
         )
     
     def forward(self, images: torch.Tensor) -> dict[str, list[torch.Tensor]]:
@@ -190,6 +193,7 @@ class NovaDet(nn.Module):
             'use_task_aligned': getattr(self, 'use_task_aligned', False),
             'use_sppf': getattr(self, 'use_sppf', False),
             'use_bifpn_skips': getattr(self, 'use_bifpn_skips', False),
+            'use_geom_centerness': getattr(self, 'use_geom_centerness', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -218,7 +222,9 @@ class NovaDet(nn.Module):
         use_sppf = checkpoint.get('use_sppf', has_sppf)
         has_bifpn_skips = any('bifpn_betas' in k for k in checkpoint['model_state_dict'].keys())
         use_bifpn_skips = checkpoint.get('use_bifpn_skips', has_bifpn_skips)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips)
+        has_geom_ctr = any('alpha_ctr' in k for k in checkpoint['model_state_dict'].keys())
+        use_geom_ctr = checkpoint.get('use_geom_centerness', has_geom_ctr)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:
