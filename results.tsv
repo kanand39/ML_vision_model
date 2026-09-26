@@ -126,3 +126,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 124	a6ccb82	0.735324	0.825009	5.29	DISCARD	Exp 124: Residual Head Tower Gradient Highway on Record 0.7366 Base
 125	2afcee2	0.733952	0.632590	4.98	DISCARD	Exp 125: Asymmetric Strip Convolution Context (1x5 + 5x1) on Grand Unified Architecture
 126	c52e984	0.735095	0.795436	4.76	DISCARD	Exp 126: Multi-Branch Receptive Field Block (RFB Dilated D=1,2,3) in Detection Head
+127	fd93036	0.733309	0.591087	5.10	DISCARD	Exp 127: Depthwise Dilated Pyramid (D=1,2,3) in MultiScaleAttention on Grand Unified Base
