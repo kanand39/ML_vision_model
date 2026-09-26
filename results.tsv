@@ -128,3 +128,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 126	c52e984	0.735095	0.795436	4.76	DISCARD	Exp 126: Multi-Branch Receptive Field Block (RFB Dilated D=1,2,3) in Detection Head
 127	fd93036	0.733309	0.591087	5.10	DISCARD	Exp 127: Depthwise Dilated Pyramid (D=1,2,3) in MultiScaleAttention on Grand Unified Base
 128	a0d93a6	0.731692	0.749150	5.11	DISCARD	Exp 128: Scale-Adaptive Dilated Context (P3:D=1, P4:D=1,2, P5-7:D=1,2,3) on Grand Unified Base
+129	1de5858	0.727236	0.610415	5.06	DISCARD	Exp 129: Scale-Aware Attention (DyHead Scale Gate) on Grand Unified Base
