@@ -113,3 +113,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 111	6605638	0.727491	0.720546	5.07	DISCARD	Exp 111: Full-Throughput Consolidated Decoupled Anneal (Clean FPN, 4-Group AdamW, Ctr 0.37, Radius 2.16)
 112	751cc3e	0.725169	0.790174	5.02	DISCARD	Exp 112: High-Stability Anchored EMA Fusion (EMA 0.9985, LR 3.5e-5, Ctr 0.37, Radius 2.16)
 113	3bef345	0.720237	0.808761	5.31	DISCARD	Exp 113: Focal Loss Modulation Calibration (Gamma 1.80, LR 3.5e-5, Ctr 0.37, Radius 2.16)
+114	6d21126	0.730330	0.793793	5.24	DISCARD	Exp 114: Horizon-Preserving Mosaic Balance (Mosaic 0.25, 4-Group AdamW, LR 3.5e-5, Ctr 0.37, Radius 2.16)
