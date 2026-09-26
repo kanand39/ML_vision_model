@@ -342,25 +342,33 @@ class Trainer:
             class_weights=getattr(self.config, 'class_weights', None),
         )
         
-        # Optimizer with optional differential backbone learning rate
+        # Optimizer with decoupled weight decay for 1D/bias/norm/scale parameters
         backbone_lr_factor = getattr(self.config, 'backbone_lr_factor', 1.0)
-        if backbone_lr_factor != 1.0 and hasattr(self.model, 'backbone'):
-            backbone_params = [p for p in self.model.backbone.parameters() if p.requires_grad]
-            backbone_ids = set(id(p) for p in backbone_params)
-            head_params = [p for p in self.model.parameters() if p.requires_grad and id(p) not in backbone_ids]
-            param_groups = [
-                {'params': backbone_params, 'lr': self.config.learning_rate * backbone_lr_factor},
-                {'params': head_params, 'lr': self.config.learning_rate},
-            ]
-        else:
-            param_groups = [
-                {'params': filter(lambda p: p.requires_grad, self.model.parameters()), 'lr': self.config.learning_rate}
-            ]
+        backbone_ids = set()
+        if hasattr(self.model, 'backbone'):
+            backbone_ids = set(id(p) for p in self.model.backbone.parameters())
         
-        self.optimizer = torch.optim.AdamW(
-            param_groups,
-            weight_decay=self.config.weight_decay,
-        )
+        param_groups = []
+        for name, param in self.model.named_parameters():
+            if not param.requires_grad:
+                continue
+            is_backbone = id(param) in backbone_ids
+            base_lr = self.config.learning_rate * (backbone_lr_factor if is_backbone else 1.0)
+            
+            # Scalar gates/scales need higher LR to adapt within fast 5-min runs
+            is_scale_scalar = 'gamma' in name or 'alpha' in name
+            if is_scale_scalar:
+                base_lr = base_lr * 5.0
+                
+            is_no_decay = param.ndim <= 1 or name.endswith('.bias') or 'gamma' in name or 'scale' in name
+            wd = 0.0 if is_no_decay else self.config.weight_decay
+            param_groups.append({
+                'params': [param],
+                'lr': base_lr,
+                'weight_decay': wd,
+            })
+        
+        self.optimizer = torch.optim.AdamW(param_groups)
         
         # Scheduler
         self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
