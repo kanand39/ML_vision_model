@@ -358,7 +358,7 @@ class Trainer:
             if not param.requires_grad:
                 continue
             is_backbone = id(param) in backbone_ids
-            is_scale_scalar = 'gamma' in name or 'alpha' in name
+            is_scale_scalar = ('gamma' in name or 'alpha' in name or 'beta' in name) and param.numel() <= 16
             is_no_decay = param.ndim <= 1 or name.endswith('.bias') or 'scale' in name
             
             if is_scale_scalar:
@@ -374,10 +374,11 @@ class Trainer:
                 else:
                     decay_params.append(param)
         
+        scale_lr_factor = getattr(self.config, 'scale_lr_factor', 25.0)
         param_groups = [
             {'params': decay_params, 'lr': self.config.learning_rate, 'weight_decay': self.config.weight_decay},
             {'params': no_decay_params, 'lr': self.config.learning_rate, 'weight_decay': 0.0},
-            {'params': scale_params, 'lr': self.config.learning_rate * 2.0, 'weight_decay': 0.0},
+            {'params': scale_params, 'lr': self.config.learning_rate * scale_lr_factor, 'weight_decay': 0.0},
         ]
         if backbone_decay_params:
             param_groups.append({'params': backbone_decay_params, 'lr': self.config.learning_rate * backbone_lr_factor, 'weight_decay': self.config.weight_decay})

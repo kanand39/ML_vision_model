@@ -94,6 +94,47 @@ class ReceptiveFieldBlock(nn.Module):
         return x + self.gamma * out
 
 
+class CenternessGeometricAdapter(nn.Module):
+    """
+    Cross-Task Geometric Centerness Adapter.
+    
+    Bridges localization-aware boundary representations from the regression tower
+    into the centerness prediction branch via a 1x1 convolution projection:
+    ctr_feat = cls_feat + reg_proj(reg_feat)
+    
+    Zero-initialized projection ensures bit-exact identity to checkpoint at step 0
+    while enabling unhindered gradient backprop from the centerness BCE loss.
+    """
+    def __init__(self, in_channels: int = 256):
+        super().__init__()
+        self.reg_proj = nn.Conv2d(in_channels, in_channels, kernel_size=1, bias=True)
+        nn.init.zeros_(self.reg_proj.weight)
+        nn.init.zeros_(self.reg_proj.bias)
+        
+    def forward(self, cls_feat: torch.Tensor, reg_feat: torch.Tensor) -> torch.Tensor:
+        return cls_feat + self.reg_proj(reg_feat)
+
+
+class DenseInterTowerHighway(nn.Module):
+    """
+    Dense Inter-Tower Residual Highway.
+    Connects intermediate stage representation (receptive field 5x5) to the final
+    tower output (receptive field 9x9) with a 1x1 conv projection:
+    out = end_feat + proj(mid_feat)
+    
+    Zero-initialized to preserve exact checkpoint representations at step 0 while
+    routing multi-scale spatial features and unhindered gradient flow directly to early layers.
+    """
+    def __init__(self, in_channels: int = 256):
+        super().__init__()
+        self.proj = nn.Conv2d(in_channels, in_channels, kernel_size=1, bias=True)
+        nn.init.zeros_(self.proj.weight)
+        nn.init.zeros_(self.proj.bias)
+        
+    def forward(self, mid_feat: torch.Tensor, end_feat: torch.Tensor) -> torch.Tensor:
+        return end_feat + self.proj(mid_feat)
+
+
 class FCOSHead(nn.Module):
     """
     Anchor-free detection head inspired by FCOS.
@@ -124,6 +165,7 @@ class FCOSHead(nn.Module):
         use_residual_tower: bool = False,
         use_rfb: bool = False,
         use_level_scales: bool = False,
+        use_dense_head: bool = False,
     ):
         super().__init__()
         self.strides = strides
@@ -133,6 +175,7 @@ class FCOSHead(nn.Module):
         self.use_residual_tower = use_residual_tower
         self.use_rfb = use_rfb
         self.use_level_scales = use_level_scales
+        self.use_dense_head = use_dense_head
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -182,14 +225,19 @@ class FCOSHead(nn.Module):
         self.bbox_pred = nn.Conv2d(in_channels, 4, kernel_size=3, padding=1)
         self.centerness = nn.Conv2d(in_channels, 1, kernel_size=3, padding=1)
         
-        # Dual-Tower geometric centerness fusion scale
+        # Dual-Tower geometric centerness fusion adapter
         if use_geom_centerness:
-            self.alpha_ctr = nn.Parameter(torch.zeros(1))
+            self.ctr_adapter = CenternessGeometricAdapter(in_channels)
             
         # Residual tower highway connections
         if use_residual_tower:
             self.res_scale_cls = nn.Parameter(torch.zeros(1))
             self.res_scale_reg = nn.Parameter(torch.zeros(1))
+            
+        # Dense Inter-Tower Residual Highways
+        if use_dense_head:
+            self.dense_cls_highway = DenseInterTowerHighway(in_channels)
+            self.dense_reg_highway = DenseInterTowerHighway(in_channels)
             
         # Receptive Field Block multi-dilation modules
         if use_rfb:
@@ -252,8 +300,17 @@ class FCOSHead(nn.Module):
         
         for level_idx, feature in enumerate(features):
             # Shared towers
-            cls_feat = self.cls_tower(feature)
-            reg_feat = self.reg_tower(feature)
+            if self.use_dense_head:
+                cls_mid = self.cls_tower[:6](feature)
+                cls_end = self.cls_tower[6:](cls_mid)
+                cls_feat = self.dense_cls_highway(cls_mid, cls_end)
+                
+                reg_mid = self.reg_tower[:6](feature)
+                reg_end = self.reg_tower[6:](reg_mid)
+                reg_feat = self.dense_reg_highway(reg_mid, reg_end)
+            else:
+                cls_feat = self.cls_tower(feature)
+                reg_feat = self.reg_tower(feature)
             
             # Residual tower highway connection
             if self.use_residual_tower:
@@ -284,7 +341,7 @@ class FCOSHead(nn.Module):
             bbox_preds.append(torch.exp(bbox_reg.clamp(-5.0, 5.0)) * stride)
             
             if self.use_geom_centerness:
-                ctr_feat = cls_feat + self.alpha_ctr * reg_feat
+                ctr_feat = self.ctr_adapter(cls_feat, reg_feat)
                 ctr_out = self.centerness(ctr_feat)
             else:
                 ctr_out = self.centerness(cls_feat)

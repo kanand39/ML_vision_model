@@ -59,6 +59,7 @@ class NovaDet(nn.Module):
         use_scale_aware: bool = False,
         use_level_scales: bool = False,
         use_struct_context: bool = False,
+        use_dense_head: bool = False,
     ):
         super().__init__()
         
@@ -79,6 +80,7 @@ class NovaDet(nn.Module):
         self.use_scale_aware = use_scale_aware
         self.use_level_scales = use_level_scales
         self.use_struct_context = use_struct_context
+        self.use_dense_head = use_dense_head
         
         # Backbone
         self.backbone = build_backbone(
@@ -123,6 +125,7 @@ class NovaDet(nn.Module):
             use_residual_tower=use_residual_tower,
             use_rfb=use_rfb,
             use_level_scales=use_level_scales,
+            use_dense_head=use_dense_head,
         )
     
     def forward(self, images: torch.Tensor) -> dict[str, list[torch.Tensor]]:
@@ -254,7 +257,7 @@ class NovaDet(nn.Module):
         use_sppf = checkpoint.get('use_sppf', has_sppf)
         has_bifpn_skips = any('bifpn_betas' in k for k in checkpoint['model_state_dict'].keys())
         use_bifpn_skips = checkpoint.get('use_bifpn_skips', has_bifpn_skips)
-        has_geom_ctr = any('alpha_ctr' in k for k in checkpoint['model_state_dict'].keys())
+        has_geom_ctr = any('ctr_adapter' in k or 'alpha_ctr' in k for k in checkpoint['model_state_dict'].keys())
         use_geom_ctr = checkpoint.get('use_geom_centerness', has_geom_ctr)
         has_coord_attn = any('coord_attn_modules' in k for k in checkpoint['model_state_dict'].keys())
         use_coord_attn = checkpoint.get('use_coord_attn', has_coord_attn)
@@ -272,7 +275,9 @@ class NovaDet(nn.Module):
         use_level_scales = checkpoint.get('use_level_scales', has_level_scales)
         has_struct_context = any('struct_context_modules' in k for k in checkpoint['model_state_dict'].keys())
         use_struct_context = checkpoint.get('use_struct_context', has_struct_context)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context)
+        has_dense_head = any('dense_cls_highway' in k for k in checkpoint['model_state_dict'].keys())
+        use_dense_head = checkpoint.get('use_dense_head', has_dense_head)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:

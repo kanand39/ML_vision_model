@@ -92,6 +92,7 @@ def run_experiment(
     use_scale_aware: bool = False,
     use_level_scales: bool = False,
     use_struct_context: bool = False,
+    use_dense_head: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     score_threshold: float = 0.05,
@@ -167,7 +168,7 @@ def run_experiment(
             model_kwargs.setdefault('use_sppf', ckpt_has_sppf or use_sppf)
             ckpt_has_bifpn = any('bifpn_betas' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_bifpn_skips', ckpt_has_bifpn or use_bifpn_skips)
-            ckpt_has_geom_ctr = any('alpha_ctr' in k for k in ckpt['model_state_dict'].keys())
+            ckpt_has_geom_ctr = any('ctr_adapter' in k or 'alpha_ctr' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_geom_centerness', ckpt_has_geom_ctr or use_geom_centerness)
             ckpt_has_coord = any('coord_attn_modules' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_coord_attn', ckpt_has_coord or use_coord_attn)
@@ -185,6 +186,8 @@ def run_experiment(
             model_kwargs.setdefault('use_level_scales', ckpt_has_level_scales or use_level_scales)
             ckpt_has_struct_context = any('struct_context_modules' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_struct_context', ckpt_has_struct_context or use_struct_context)
+            ckpt_has_dense_head = any('dense_cls_highway' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_dense_head', ckpt_has_dense_head or use_dense_head)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
@@ -368,9 +371,13 @@ if __name__ == '__main__':
     parser.add_argument("--scale-aware", action="store_true", help="Use Scale-Aware Attention (DyHead) in MultiScaleAttention")
     parser.add_argument("--level-scales", action="store_true", help="Use learnable per-level classification and centerness scales in FCOS head")
     parser.add_argument("--struct-context", action="store_true", help="Use Unified Structural Context (multi-rate dilation + strip convs) with zero-init projection")
+    parser.add_argument("--dense-head", action="store_true", help="Use Dense Inter-Tower Residual Highway connecting intermediate convs to head output")
+    parser.add_argument("--eiou", action="store_true", help="Use Efficient IoU (EIoU) loss decomposing width/height aspect ratios")
     args = parser.parse_args()
     
     train_kwargs = {}
+    if args.eiou:
+        train_kwargs['reg_loss_type'] = 'eiou'
     if args.fpn_surgical:
         train_kwargs['object_sizes_of_interest'] = [
             [-1, 64],
@@ -445,6 +452,8 @@ if __name__ == '__main__':
         model_kwargs['use_level_scales'] = True
     if args.struct_context:
         model_kwargs['use_struct_context'] = True
+    if args.dense_head:
+        model_kwargs['use_dense_head'] = True
         
     run_experiment(
         description=args.desc,
@@ -466,6 +475,7 @@ if __name__ == '__main__':
         use_scale_aware=args.scale_aware,
         use_level_scales=args.level_scales,
         use_struct_context=args.struct_context,
+        use_dense_head=args.dense_head,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         score_threshold=args.score_thresh,

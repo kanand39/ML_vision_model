@@ -75,6 +75,7 @@ class TrainConfig:
     warmup_epochs: int = 1
     max_epochs: int = 50
     cosine_min_lr: float = 1e-6
+    scale_lr_factor: float = 25.0
     
     # Loss weights
     cls_weight: float = 1.0

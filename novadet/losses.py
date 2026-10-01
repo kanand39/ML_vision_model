@@ -244,6 +244,70 @@ class CIoULoss(nn.Module):
         return loss
 
 
+class EIoULoss(nn.Module):
+    """
+    Efficient IoU (EIoU) Loss for bounding box regression (Zhang et al., 2022).
+    
+    Decomposes the aspect ratio loss into the explicit difference between predicted
+    width/height and target width/height, eliminating the gradient-fighting problem
+    inherent in CIoU:
+    
+    EIoU = IoU - (rho^2(b, b_gt) / c^2) - (rho^2(w, w_gt) / C_w^2) - (rho^2(h, h_gt) / C_h^2)
+    Loss = 1 - EIoU
+    
+    Args:
+        reduction: Loss reduction method ('mean', 'sum', 'none')
+    """
+    def __init__(self, reduction: str = 'mean'):
+        super().__init__()
+        self.reduction = reduction
+        
+    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        if pred.shape[0] == 0:
+            return pred.sum() * 0.0
+            
+        cx_p = (pred[:, 0] + pred[:, 2]) * 0.5
+        cy_p = (pred[:, 1] + pred[:, 3]) * 0.5
+        cx_g = (target[:, 0] + target[:, 2]) * 0.5
+        cy_g = (target[:, 1] + target[:, 3]) * 0.5
+        
+        w_p = (pred[:, 2] - pred[:, 0]).clamp(min=1e-6)
+        h_p = (pred[:, 3] - pred[:, 1]).clamp(min=1e-6)
+        w_g = (target[:, 2] - target[:, 0]).clamp(min=1e-6)
+        h_g = (target[:, 3] - target[:, 1]).clamp(min=1e-6)
+        
+        # Intersection
+        x1 = torch.max(pred[:, 0], target[:, 0])
+        y1 = torch.max(pred[:, 1], target[:, 1])
+        x2 = torch.min(pred[:, 2], target[:, 2])
+        y2 = torch.min(pred[:, 3], target[:, 3])
+        inter = (x2 - x1).clamp(min=0) * (y2 - y1).clamp(min=0)
+        union = w_p * h_p + w_g * h_g - inter + 1e-7
+        iou = inter / union
+        
+        # Enclosing box
+        enc_x1 = torch.min(pred[:, 0], target[:, 0])
+        enc_y1 = torch.min(pred[:, 1], target[:, 1])
+        enc_x2 = torch.max(pred[:, 2], target[:, 2])
+        enc_y2 = torch.max(pred[:, 3], target[:, 3])
+        cw = (enc_x2 - enc_x1).clamp(min=1e-6)
+        ch = (enc_y2 - enc_y1).clamp(min=1e-6)
+        c2 = cw ** 2 + ch ** 2 + 1e-7
+        
+        rho2 = (cx_p - cx_g) ** 2 + (cy_p - cy_g) ** 2
+        rho_w2 = (w_p - w_g) ** 2
+        rho_h2 = (h_p - h_g) ** 2
+        
+        eiou = iou - (rho2 / c2) - (rho_w2 / (cw ** 2 + 1e-7)) - (rho_h2 / (ch ** 2 + 1e-7))
+        loss = 1.0 - eiou
+        
+        if self.reduction == 'mean':
+            return loss.mean()
+        elif self.reduction == 'sum':
+            return loss.sum()
+        return loss
+
+
 class DIoULoss(nn.Module):
     """
     Distance-IoU (DIoU) Loss for bounding box regression.
@@ -343,6 +407,8 @@ class CombinedDetectionLoss(nn.Module):
         self.focal_loss = FocalLoss(alpha=focal_alpha, gamma=focal_gamma, reduction='sum', class_weights=class_weights)
         if reg_loss_type == 'ciou':
             self.reg_loss_fn = CIoULoss(reduction='sum')
+        elif reg_loss_type == 'eiou':
+            self.reg_loss_fn = EIoULoss(reduction='sum')
         elif reg_loss_type == 'diou':
             self.reg_loss_fn = DIoULoss(reduction='sum')
         else:

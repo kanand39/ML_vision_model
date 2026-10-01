@@ -137,3 +137,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 135	bed52dc	0.727148	0.627374	4.61	DISCARD	Exp 135: 15-Minute Clean Deep Harvest of Champion Architecture (without geom-ctr)
 136	76c8e3f	0.729599	1.244388	5.05	DISCARD	Exp 136: Efficient IoU (EIoU Aspect Ratio Disentanglement) on 0.7392 Record Base
 137	6c42c15	0.736060	0.668126	4.78	DISCARD	Exp 137: Active Multi-Scale Residual Gating (25x Scale LR on PAFPN+BiFPN+SPPF) on 0.7392 Base
+138	4bf2df4	0.741099	0.774698	0.15	KEEP	Exp 138: Dense Inter-Tower Residual Highway on 0.7392 Record Base
