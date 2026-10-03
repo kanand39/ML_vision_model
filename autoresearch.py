@@ -100,6 +100,7 @@ def run_experiment(
     use_aniso_refine: bool = False,
     use_hierarchical_dense: bool = False,
     scale_gated_hierarchical: bool = False,
+    use_aniso_scale: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     two_stage: bool = False,
@@ -208,6 +209,8 @@ def run_experiment(
             ckpt_has_hier = any('proj_early' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_hierarchical_dense', ckpt_has_hier or use_hierarchical_dense)
             model_kwargs.setdefault('scale_gated_hierarchical', ckpt.get('scale_gated_hierarchical', False) or scale_gated_hierarchical)
+            ckpt_has_aniso_scale = any('delta_scale' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_aniso_scale', ckpt_has_aniso_scale or use_aniso_scale)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
@@ -437,6 +440,7 @@ if __name__ == '__main__':
     parser.add_argument("--aniso-refine", action="store_true", help="Use Anisotropic Multi-Kernel Head Refinement (horizontal 1x5 + vertical 5x1 depthwise convs)")
     parser.add_argument("--hierarchical-dense", action="store_true", help="Use Hierarchical Multi-Stage Dense Highway (f1 3x3 + f2 5x5 -> f4 9x9) in head")
     parser.add_argument("--scale-gated-hierarchical", action="store_true", help="Restrict Hierarchical Highway early f1 features to P4-P7 (preserves P3 fine features)")
+    parser.add_argument("--aniso-scale", action="store_true", help="Use Aspect-Ratio Disentangled 4D Coordinate Scale Layer (l, t, r, b) per level")
     parser.add_argument("--eiou", action="store_true", help="Use Efficient IoU (EIoU) loss decomposing width/height aspect ratios")
     parser.add_argument("--two-stage", action="store_true", help="Enable automated two-stage ratchet (auto 10-min verification on new highs)")
     parser.add_argument("--verify-time", type=int, default=600, help="Stage 2 verification training time in seconds (default: 600)")
@@ -534,6 +538,8 @@ if __name__ == '__main__':
         model_kwargs['use_hierarchical_dense'] = True
     if args.scale_gated_hierarchical:
         model_kwargs['scale_gated_hierarchical'] = True
+    if args.aniso_scale:
+        model_kwargs['use_aniso_scale'] = True
         
     run_experiment(
         description=args.desc,
@@ -562,6 +568,7 @@ if __name__ == '__main__':
         use_aniso_refine=args.aniso_refine,
         use_hierarchical_dense=args.hierarchical_dense,
         scale_gated_hierarchical=args.scale_gated_hierarchical,
+        use_aniso_scale=args.aniso_scale,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         two_stage=args.two_stage,

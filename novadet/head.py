@@ -255,6 +255,7 @@ class FCOSHead(nn.Module):
         use_aniso_refine: bool = False,
         use_hierarchical_dense: bool = False,
         scale_gated_hierarchical: bool = False,
+        use_aniso_scale: bool = False,
     ):
         super().__init__()
         self.strides = strides
@@ -271,6 +272,7 @@ class FCOSHead(nn.Module):
         self.use_aniso_refine = use_aniso_refine
         self.use_hierarchical_dense = use_hierarchical_dense
         self.scale_gated_hierarchical = scale_gated_hierarchical
+        self.use_aniso_scale = use_aniso_scale
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -353,7 +355,7 @@ class FCOSHead(nn.Module):
         
         # Learnable scale for bbox regression at each FPN level
         self.scales = nn.ModuleList([
-            ScaleLayer(init_value=1.0) for _ in range(num_levels)
+            ScaleLayer(init_value=1.0, use_aniso=use_aniso_scale) for _ in range(num_levels)
         ])
         
         # Learnable scale for classification and centerness at each FPN level
@@ -487,15 +489,22 @@ class FCOSHead(nn.Module):
 
 class ScaleLayer(nn.Module):
     """
-    Learnable scalar multiplier for per-level bbox regression scaling.
+    Learnable multiplier for per-level bbox regression scaling.
+    Supports optional anisotropic 4D coordinate scaling (l, t, r, b).
     
     Args:
         init_value: Initial scale value (default: 1.0)
+        use_aniso: If True, adds zero-initialized 4D coordinate offsets (default: False)
     """
     
-    def __init__(self, init_value: float = 1.0):
+    def __init__(self, init_value: float = 1.0, use_aniso: bool = False):
         super().__init__()
+        self.use_aniso = use_aniso
         self.scale = nn.Parameter(torch.tensor(init_value, dtype=torch.float32))
+        if use_aniso:
+            self.delta_scale = nn.Parameter(torch.zeros(4, 1, 1, dtype=torch.float32))
     
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.use_aniso and hasattr(self, 'delta_scale'):
+            return x * (self.scale * (1.0 + self.delta_scale))
         return x * self.scale
