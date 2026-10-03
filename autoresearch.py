@@ -110,6 +110,7 @@ def run_experiment(
     map_sanity_floor: float = 0.10,
     score_threshold: float = 0.05,
     nms_threshold: float = 0.5,
+    centerness_power: float = 0.25,
     lr: float = None,
     batch_size: int = None,
     model_config_kwargs: dict = None,
@@ -270,7 +271,7 @@ def run_experiment(
     # Evaluate
     print("\nEvaluating validation mAP...")
     eval_model = trainer.get_eval_model() if hasattr(trainer, 'get_eval_model') else model
-    evaluator = Evaluator(num_classes=20, iou_threshold=0.5, score_threshold=score_threshold, nms_threshold=nms_threshold, device=device)
+    evaluator = Evaluator(num_classes=20, iou_threshold=0.5, score_threshold=score_threshold, nms_threshold=nms_threshold, centerness_power=centerness_power, device=device)
     eval_metrics = evaluator.evaluate(eval_model, val_loader, max_batches=eval_batches)
     
     mAP = eval_metrics.get('mAP', 0.0)
@@ -420,6 +421,7 @@ if __name__ == '__main__':
     parser.add_argument("--freeze-stages", type=int, default=None, help="Override backbone freeze stages (0=train all stages)")
     parser.add_argument("--center-sampling-radius", type=float, default=None, help="FCOS center sampling radius (e.g. 1.5)")
     parser.add_argument("--score-thresh", type=float, default=0.05, help="Detection score threshold for evaluation (default: 0.05)")
+    parser.add_argument("--ctr-power", type=float, default=0.25, help="Centerness weighting power for post-processing (default: 0.25)")
     parser.add_argument("--ema", action="store_true", help="Use Exponential Moving Average (EMA) for model weights")
     parser.add_argument("--backbone", type=str, default="resnet50", help="Backbone architecture ('resnet50', 'convnext_tiny')")
     parser.add_argument("--atss", action="store_true", help="Use Adaptive Training Sample Selection (ATSS) dynamic assigner")
@@ -593,6 +595,7 @@ if __name__ == '__main__':
         map_sanity_floor=args.sanity_floor,
         score_threshold=args.score_thresh,
         nms_threshold=args.nms_thresh,
+        centerness_power=args.ctr_power,
         lr=args.lr,
         batch_size=args.batch_size,
         model_config_kwargs=model_kwargs if model_kwargs else None,

@@ -64,6 +64,7 @@ def postprocess_detections(
     nms_threshold: float = 0.5,
     max_detections: int = 100,
     pre_nms_top_k: int = 1000,
+    centerness_power: float = 0.25,
 ) -> list[dict[str, torch.Tensor]]:
     """
     Post-process model outputs into final detections.
@@ -78,6 +79,7 @@ def postprocess_detections(
         nms_threshold: IoU threshold for NMS
         max_detections: Maximum number of detections per image
         pre_nms_top_k: Max candidates before NMS
+        centerness_power: Exponent for centerness weighting (default: 0.25, cls_power = 1 - centerness_power)
     
     Returns:
         List of dicts per image with 'boxes', 'scores', 'labels'
@@ -115,7 +117,8 @@ def postprocess_detections(
             ctr_scores = ctr_pred.permute(1, 2, 0).reshape(-1).sigmoid()
             
             # Calibrated centerness weighting: prioritize classification confidence while suppressing low-centerness edges
-            cls_scores = (cls_scores ** 0.75) * (ctr_scores.unsqueeze(1) ** 0.25)
+            cls_power = 1.0 - centerness_power
+            cls_scores = (cls_scores ** cls_power) * (ctr_scores.unsqueeze(1) ** centerness_power)
             
             # Pre-NMS top-K per level
             max_scores, _ = cls_scores.max(dim=1)

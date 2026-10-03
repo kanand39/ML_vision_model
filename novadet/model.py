@@ -187,6 +187,7 @@ class NovaDet(nn.Module):
         score_threshold: float = 0.3,
         nms_threshold: float = 0.5,
         max_detections: int = 100,
+        centerness_power: float = 0.25,
     ) -> list[dict[str, torch.Tensor]]:
         """
         Run inference and return post-processed detections.
@@ -197,6 +198,7 @@ class NovaDet(nn.Module):
             score_threshold: Minimum detection confidence
             nms_threshold: NMS IoU threshold
             max_detections: Maximum detections per image
+            centerness_power: Exponent for centerness weighting (default: 0.25)
         
         Returns:
             List of dicts per image with 'boxes', 'scores', 'labels'
@@ -217,6 +219,7 @@ class NovaDet(nn.Module):
             score_threshold=score_threshold,
             nms_threshold=nms_threshold,
             max_detections=max_detections,
+            centerness_power=centerness_power,
         )
         
         return results

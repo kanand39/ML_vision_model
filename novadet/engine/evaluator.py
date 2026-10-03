@@ -88,6 +88,7 @@ class Evaluator:
         score_threshold: float = 0.05,
         nms_threshold: float = 0.5,
         device: str = None,
+        centerness_power: float = 0.25,
     ):
         self.num_classes = num_classes
         self.iou_threshold = iou_threshold
@@ -95,6 +96,7 @@ class Evaluator:
         self.nms_threshold = nms_threshold
         self.device = device or get_device()
         self.class_names = VOC_CLASSES
+        self.centerness_power = centerness_power
     
     @torch.no_grad()
     def evaluate(self, model, dataloader, max_batches: int = None) -> dict:
@@ -133,6 +135,7 @@ class Evaluator:
                 image_sizes=image_sizes,
                 score_threshold=self.score_threshold,
                 nms_threshold=self.nms_threshold,
+                centerness_power=self.centerness_power,
             )
             total_time += time.time() - start
             total_images += images.shape[0]
