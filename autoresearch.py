@@ -295,16 +295,11 @@ def run_experiment(
             print(f"🚀 TRIGGERING STAGE 2 VERIFICATION ({verify_time_limit}s)...")
             print(f"{'='*70}\n")
             stage2_train_cfg = TrainConfig(time_limit_seconds=verify_time_limit, **train_kwargs)
-            stage2_trainer = Trainer(model=model, config=stage2_train_cfg)
-            stage2_train_res = stage2_trainer.fit()
-            stage2_eval_model = stage2_train_res.get('best_model', model)
-            stage2_eval_res = evaluator.evaluate(
-                stage2_eval_model,
-                num_batches=eval_batches,
-                score_thresh=score_threshold,
-                nms_thresh=nms_threshold,
-            )
-            stage2_mAP = stage2_eval_res['mAP']
+            stage2_trainer = Trainer(model=model, train_config=stage2_train_cfg, device=device)
+            stage2_train_res = stage2_trainer.train_one_run(dataloader=train_loader, time_limit=verify_time_limit)
+            stage2_eval_model = stage2_trainer.get_eval_model() if hasattr(stage2_trainer, 'get_eval_model') else model
+            stage2_eval_res = evaluator.evaluate(stage2_eval_model, val_loader, max_batches=eval_batches)
+            stage2_mAP = stage2_eval_res.get('mAP', 0.0)
             stage2_loss = stage2_train_res.get('final_loss', final_loss)
             print(f"\n📊 STAGE 2 VERIFICATION RESULT: mAP={stage2_mAP:.4f} (baseline: {prev_best_mAP:.4f})")
             
