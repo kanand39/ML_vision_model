@@ -209,6 +209,7 @@ class FCOSHead(nn.Module):
         use_dense_head: bool = False,
         use_ctr_modulation: bool = False,
         use_cross_task_highway: bool = False,
+        scale_gated_highway: bool = False,
     ):
         super().__init__()
         self.strides = strides
@@ -221,6 +222,7 @@ class FCOSHead(nn.Module):
         self.use_dense_head = use_dense_head
         self.use_ctr_modulation = use_ctr_modulation
         self.use_cross_task_highway = use_cross_task_highway
+        self.scale_gated_highway = scale_gated_highway
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -382,9 +384,10 @@ class FCOSHead(nn.Module):
                 cls_feat = cls_feat + self.alpha_cls * (cls_feat * cls_gate)
                 reg_feat = reg_feat + self.alpha_reg * (reg_feat * reg_gate)
                 
-            # Cross-Task Dense Highway
+            # Cross-Task Dense Highway (optionally scale-gated for P4-P7 to protect P3 fine features)
             if self.use_cross_task_highway:
-                cls_feat, reg_feat = self.cross_task_highway(cls_feat, reg_feat)
+                if not self.scale_gated_highway or level_idx >= 1:
+                    cls_feat, reg_feat = self.cross_task_highway(cls_feat, reg_feat)
             
             # Box regression with per-level scaling and stride normalization
             bbox_reg = self.scales[level_idx](self.bbox_pred(reg_feat))

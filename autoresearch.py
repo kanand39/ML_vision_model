@@ -96,6 +96,7 @@ def run_experiment(
     use_dense_head: bool = False,
     use_ctr_modulation: bool = False,
     use_cross_task_highway: bool = False,
+    scale_gated_highway: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     two_stage: bool = False,
@@ -198,6 +199,7 @@ def run_experiment(
             model_kwargs.setdefault('use_ctr_modulation', ckpt_has_ctr_mod or use_ctr_modulation)
             ckpt_has_cross_task = any('cross_task_highway' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_cross_task_highway', ckpt_has_cross_task or use_cross_task_highway)
+            model_kwargs.setdefault('scale_gated_highway', ckpt.get('scale_gated_highway', False) or scale_gated_highway)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
@@ -428,6 +430,7 @@ if __name__ == '__main__':
     parser.add_argument("--dense-head", action="store_true", help="Use Dense Inter-Tower Residual Highway connecting intermediate convs to head output")
     parser.add_argument("--ctr-modulation", action="store_true", help="Use Quality-Aware Centerness Logit Modulation in FCOS head")
     parser.add_argument("--cross-task-highway", action="store_true", help="Use Bi-directional Cross-Task Interaction Highway between cls and reg towers")
+    parser.add_argument("--scale-gated-highway", action="store_true", help="Restrict Cross-Task Highway to P4-P7 (preserves P3 fine features)")
     parser.add_argument("--eiou", action="store_true", help="Use Efficient IoU (EIoU) loss decomposing width/height aspect ratios")
     parser.add_argument("--two-stage", action="store_true", help="Enable automated two-stage ratchet (auto 10-min verification on new highs)")
     parser.add_argument("--verify-time", type=int, default=600, help="Stage 2 verification training time in seconds (default: 600)")
@@ -517,6 +520,8 @@ if __name__ == '__main__':
         model_kwargs['use_ctr_modulation'] = True
     if args.cross_task_highway:
         model_kwargs['use_cross_task_highway'] = True
+    if args.scale_gated_highway:
+        model_kwargs['scale_gated_highway'] = True
         
     run_experiment(
         description=args.desc,
@@ -541,6 +546,7 @@ if __name__ == '__main__':
         use_dense_head=args.dense_head,
         use_ctr_modulation=args.ctr_modulation,
         use_cross_task_highway=args.cross_task_highway,
+        scale_gated_highway=args.scale_gated_highway,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         two_stage=args.two_stage,

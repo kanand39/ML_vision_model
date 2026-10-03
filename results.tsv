@@ -140,3 +140,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 138	4bf2df4	0.741099	0.774698	0.15	KEEP	Exp 138: Dense Inter-Tower Residual Highway on 0.7392 Record Base
 139	88c1d4c	0.725734	0.649919	4.39	DISCARD	Exp 139: Quality-Aware Centerness Logit Modulation on 0.7411 Base
 140	e073363	0.734725	0.825159	4.48	DISCARD	Exp 140: Bi-directional Cross-Task Interaction Highway on 0.7411 Base
+141	3a99884	0.734128	0.773966	4.48	DISCARD	Exp 141: Scale-Gated Cross-Task Highway (P4-P7 active, P3 protected) on 0.7411 Base
