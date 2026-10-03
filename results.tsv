@@ -157,3 +157,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 155	89855d8	0.737890	0.624240	5.06	DISCARD	Exp 155: Precision-Annealed Anisotropic 4D Scale (lr=2.8e-5) on 0.7431 Champion Base
 156	004bf77	0.743739	0.976862	5.11	KEEP	Exp 156: Calibrated Anisotropic 4D Scale (ctr-pow=0.28, th=0.04) on 0.7431 Champion Base
 157	bab86c3	0.731138	0.633546	2.67	DISCARD	Exp 157: Hierarchical Multi-Stage Dense Highway + Calibrated Anisotropic Scale on 0.7437 Record Base
+158	f0e0ca5	0.736782	0.838459	1.92	DISCARD	Exp 158: Decoupled Aspect-Ratio EIoU Loss + Anisotropic 4D Scale on 0.7437 Record Base
