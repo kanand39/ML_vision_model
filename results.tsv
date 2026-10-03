@@ -162,3 +162,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 160	be9db6a	0.736592	0.728757	1.10	DISCARD	Exp 160: DyHead Scale-Aware Channel Gate + Anisotropic Scale on 0.7437 Record Base
 161	15b174c	0.734660	0.677069	2.97	DISCARD	Exp 161: Centerness Overlap Resolution + Close-Mosaic on 0.7437 Record Base
 162	fb3c714	0.707833	0.676732	3.20	DISCARD	Exp 162: High-Throughput Centerness Overlap Resolution (512px) on 0.7437 Base
+163	342cc99	0.739074	0.595629	2.60	DISCARD	Exp 163: Quality-Aware Logit Modulation + Centerness Overlap Resolution on 0.7437 Base
