@@ -135,6 +135,21 @@ class DenseInterTowerHighway(nn.Module):
         return end_feat + self.proj(mid_feat)
 
 
+class CenternessLogitModulator(nn.Module):
+    """
+    Quality-Aware Logit Modulation (QALM).
+    Calibrates classification logits using spatial centerness confidence.
+    Zero-initialized scalar gate ensures bit-exact reproduction of checkpoint logits at step 0.
+    """
+    def __init__(self):
+        super().__init__()
+        self.gamma = nn.Parameter(torch.zeros(1))
+        
+    def forward(self, cls_logits: torch.Tensor, ctr_out: torch.Tensor) -> torch.Tensor:
+        ctr_conf = torch.sigmoid(ctr_out)
+        return cls_logits + self.gamma * torch.log(ctr_conf.clamp(min=1e-4))
+
+
 class FCOSHead(nn.Module):
     """
     Anchor-free detection head inspired by FCOS.
@@ -166,6 +181,7 @@ class FCOSHead(nn.Module):
         use_rfb: bool = False,
         use_level_scales: bool = False,
         use_dense_head: bool = False,
+        use_ctr_modulation: bool = False,
     ):
         super().__init__()
         self.strides = strides
@@ -176,6 +192,7 @@ class FCOSHead(nn.Module):
         self.use_rfb = use_rfb
         self.use_level_scales = use_level_scales
         self.use_dense_head = use_dense_head
+        self.use_ctr_modulation = use_ctr_modulation
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -238,6 +255,10 @@ class FCOSHead(nn.Module):
         if use_dense_head:
             self.dense_cls_highway = DenseInterTowerHighway(in_channels)
             self.dense_reg_highway = DenseInterTowerHighway(in_channels)
+            
+        # Centerness Logit Modulation
+        if use_ctr_modulation:
+            self.ctr_modulator = CenternessLogitModulator()
             
         # Receptive Field Block multi-dilation modules
         if use_rfb:
@@ -329,12 +350,6 @@ class FCOSHead(nn.Module):
                 cls_feat = cls_feat + self.alpha_cls * (cls_feat * cls_gate)
                 reg_feat = reg_feat + self.alpha_reg * (reg_feat * reg_gate)
             
-            # Predictions
-            if self.use_level_scales:
-                cls_logits.append(self.cls_scales[level_idx](self.cls_logits(cls_feat)))
-            else:
-                cls_logits.append(self.cls_logits(cls_feat))
-            
             # Box regression with per-level scaling and stride normalization
             bbox_reg = self.scales[level_idx](self.bbox_pred(reg_feat))
             stride = self.strides[level_idx] if level_idx < len(self.strides) else 8
@@ -350,6 +365,15 @@ class FCOSHead(nn.Module):
                 centerness_preds.append(self.ctr_scales[level_idx](ctr_out))
             else:
                 centerness_preds.append(ctr_out)
+                
+            # Classification predictions with optional centerness logit modulation
+            cls_out = self.cls_logits(cls_feat)
+            if self.use_ctr_modulation:
+                cls_out = self.ctr_modulator(cls_out, ctr_out)
+            if self.use_level_scales:
+                cls_logits.append(self.cls_scales[level_idx](cls_out))
+            else:
+                cls_logits.append(cls_out)
         
         return {
             'cls_logits': cls_logits,

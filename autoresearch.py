@@ -23,11 +23,12 @@ from novadet.model import NovaDet
 from novadet.data.dataloader import create_train_dataloader, create_val_dataloader
 from novadet.engine.trainer import Trainer
 from novadet.engine.evaluator import Evaluator
-from novadet.viz.autoresearch_plot import plot_autoresearch_progress
+from novadet.viz.autoresearch_plot import plot_autoresearch_progress, plot_val_loss_progress
 
 
 TSV_PATH = PROJECT_ROOT / "results.tsv"
 PROGRESS_PNG = PROJECT_ROOT / "plots" / "progress.png"
+LOSS_PNG = PROJECT_ROOT / "plots" / "val_loss.png"
 
 
 def get_current_commit() -> str:
@@ -93,6 +94,7 @@ def run_experiment(
     use_level_scales: bool = False,
     use_struct_context: bool = False,
     use_dense_head: bool = False,
+    use_ctr_modulation: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     two_stage: bool = False,
@@ -191,6 +193,8 @@ def run_experiment(
             model_kwargs.setdefault('use_struct_context', ckpt_has_struct_context or use_struct_context)
             ckpt_has_dense_head = any('dense_cls_highway' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_dense_head', ckpt_has_dense_head or use_dense_head)
+            ckpt_has_ctr_mod = any('ctr_modulator' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_ctr_modulation', ckpt_has_ctr_mod or use_ctr_modulation)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
@@ -340,12 +344,16 @@ def run_experiment(
         description=description,
     )
     
-    # Update progress plot
+    # Update progress plots (mAP and validation loss)
     plot_autoresearch_progress(
         tsv_path=str(TSV_PATH),
         output_path=str(PROGRESS_PNG),
         metric_name="mAP",
         higher_is_better=True,
+    )
+    plot_val_loss_progress(
+        tsv_path=str(TSV_PATH),
+        output_path=str(LOSS_PNG),
     )
     
     # Summary Output
@@ -415,6 +423,7 @@ if __name__ == '__main__':
     parser.add_argument("--level-scales", action="store_true", help="Use learnable per-level classification and centerness scales in FCOS head")
     parser.add_argument("--struct-context", action="store_true", help="Use Unified Structural Context (multi-rate dilation + strip convs) with zero-init projection")
     parser.add_argument("--dense-head", action="store_true", help="Use Dense Inter-Tower Residual Highway connecting intermediate convs to head output")
+    parser.add_argument("--ctr-modulation", action="store_true", help="Use Quality-Aware Centerness Logit Modulation in FCOS head")
     parser.add_argument("--eiou", action="store_true", help="Use Efficient IoU (EIoU) loss decomposing width/height aspect ratios")
     parser.add_argument("--two-stage", action="store_true", help="Enable automated two-stage ratchet (auto 10-min verification on new highs)")
     parser.add_argument("--verify-time", type=int, default=600, help="Stage 2 verification training time in seconds (default: 600)")
@@ -500,6 +509,8 @@ if __name__ == '__main__':
         model_kwargs['use_struct_context'] = True
     if args.dense_head:
         model_kwargs['use_dense_head'] = True
+    if args.ctr_modulation:
+        model_kwargs['use_ctr_modulation'] = True
         
     run_experiment(
         description=args.desc,
@@ -522,6 +533,7 @@ if __name__ == '__main__':
         use_level_scales=args.level_scales,
         use_struct_context=args.struct_context,
         use_dense_head=args.dense_head,
+        use_ctr_modulation=args.ctr_modulation,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         two_stage=args.two_stage,

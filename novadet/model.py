@@ -60,6 +60,7 @@ class NovaDet(nn.Module):
         use_level_scales: bool = False,
         use_struct_context: bool = False,
         use_dense_head: bool = False,
+        use_ctr_modulation: bool = False,
     ):
         super().__init__()
         
@@ -81,6 +82,7 @@ class NovaDet(nn.Module):
         self.use_level_scales = use_level_scales
         self.use_struct_context = use_struct_context
         self.use_dense_head = use_dense_head
+        self.use_ctr_modulation = use_ctr_modulation
         
         # Backbone
         self.backbone = build_backbone(
@@ -126,6 +128,7 @@ class NovaDet(nn.Module):
             use_rfb=use_rfb,
             use_level_scales=use_level_scales,
             use_dense_head=use_dense_head,
+            use_ctr_modulation=use_ctr_modulation,
         )
     
     def forward(self, images: torch.Tensor) -> dict[str, list[torch.Tensor]]:
@@ -277,7 +280,9 @@ class NovaDet(nn.Module):
         use_struct_context = checkpoint.get('use_struct_context', has_struct_context)
         has_dense_head = any('dense_cls_highway' in k for k in checkpoint['model_state_dict'].keys())
         use_dense_head = checkpoint.get('use_dense_head', has_dense_head)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head)
+        has_ctr_mod = any('ctr_modulator' in k for k in checkpoint['model_state_dict'].keys())
+        use_ctr_modulation = checkpoint.get('use_ctr_modulation', has_ctr_mod)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head, use_ctr_modulation=use_ctr_modulation)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:
