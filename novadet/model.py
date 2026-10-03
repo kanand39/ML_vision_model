@@ -257,6 +257,7 @@ class NovaDet(nn.Module):
             'use_level_scales': getattr(self, 'use_level_scales', False),
             'use_struct_context': getattr(self, 'use_struct_context', False),
             'use_dense_head': getattr(self, 'use_dense_head', False),
+            'use_ctr_modulation': getattr(self, 'use_ctr_modulation', False),
             'use_aniso_refine': getattr(self, 'use_aniso_refine', False),
             'use_hierarchical_dense': getattr(self, 'use_hierarchical_dense', False),
             'scale_gated_hierarchical': getattr(self, 'scale_gated_hierarchical', False),
