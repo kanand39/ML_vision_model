@@ -95,6 +95,7 @@ def run_experiment(
     use_struct_context: bool = False,
     use_dense_head: bool = False,
     use_ctr_modulation: bool = False,
+    use_cross_task_highway: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     two_stage: bool = False,
@@ -195,6 +196,8 @@ def run_experiment(
             model_kwargs.setdefault('use_dense_head', ckpt_has_dense_head or use_dense_head)
             ckpt_has_ctr_mod = any('ctr_modulator' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_ctr_modulation', ckpt_has_ctr_mod or use_ctr_modulation)
+            ckpt_has_cross_task = any('cross_task_highway' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_cross_task_highway', ckpt_has_cross_task or use_cross_task_highway)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
@@ -424,6 +427,7 @@ if __name__ == '__main__':
     parser.add_argument("--struct-context", action="store_true", help="Use Unified Structural Context (multi-rate dilation + strip convs) with zero-init projection")
     parser.add_argument("--dense-head", action="store_true", help="Use Dense Inter-Tower Residual Highway connecting intermediate convs to head output")
     parser.add_argument("--ctr-modulation", action="store_true", help="Use Quality-Aware Centerness Logit Modulation in FCOS head")
+    parser.add_argument("--cross-task-highway", action="store_true", help="Use Bi-directional Cross-Task Interaction Highway between cls and reg towers")
     parser.add_argument("--eiou", action="store_true", help="Use Efficient IoU (EIoU) loss decomposing width/height aspect ratios")
     parser.add_argument("--two-stage", action="store_true", help="Enable automated two-stage ratchet (auto 10-min verification on new highs)")
     parser.add_argument("--verify-time", type=int, default=600, help="Stage 2 verification training time in seconds (default: 600)")
@@ -511,6 +515,8 @@ if __name__ == '__main__':
         model_kwargs['use_dense_head'] = True
     if args.ctr_modulation:
         model_kwargs['use_ctr_modulation'] = True
+    if args.cross_task_highway:
+        model_kwargs['use_cross_task_highway'] = True
         
     run_experiment(
         description=args.desc,
@@ -534,6 +540,7 @@ if __name__ == '__main__':
         use_struct_context=args.struct_context,
         use_dense_head=args.dense_head,
         use_ctr_modulation=args.ctr_modulation,
+        use_cross_task_highway=args.cross_task_highway,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         two_stage=args.two_stage,

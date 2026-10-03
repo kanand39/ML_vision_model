@@ -150,6 +150,32 @@ class CenternessLogitModulator(nn.Module):
         return cls_logits + self.gamma * torch.log(ctr_conf.clamp(min=1e-4))
 
 
+class CrossTaskHighway(nn.Module):
+    """
+    Bi-directional Cross-Task Interaction Highway (inspired by TOOD / Task-Aligned Head).
+    
+    Bridges semantic categorization cues into the regression tower,
+    and fine-grained spatial boundary cues into the classification tower:
+        cls_feat = cls_feat + reg_to_cls(reg_feat)
+        reg_feat = reg_feat + cls_to_reg(cls_feat)
+        
+    Zero-initialized 1x1 convolution projections guarantee:
+    1. Bit-exact reproduction of checkpoint state at step 0.
+    2. Dense, unhindered gradient flow across tasks from step 1 onward.
+    """
+    def __init__(self, in_channels: int = 256):
+        super().__init__()
+        self.reg_to_cls = nn.Conv2d(in_channels, in_channels, kernel_size=1, bias=True)
+        self.cls_to_reg = nn.Conv2d(in_channels, in_channels, kernel_size=1, bias=True)
+        nn.init.zeros_(self.reg_to_cls.weight)
+        nn.init.zeros_(self.reg_to_cls.bias)
+        nn.init.zeros_(self.cls_to_reg.weight)
+        nn.init.zeros_(self.cls_to_reg.bias)
+        
+    def forward(self, cls_feat: torch.Tensor, reg_feat: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return cls_feat + self.reg_to_cls(reg_feat), reg_feat + self.cls_to_reg(cls_feat)
+
+
 class FCOSHead(nn.Module):
     """
     Anchor-free detection head inspired by FCOS.
@@ -182,6 +208,7 @@ class FCOSHead(nn.Module):
         use_level_scales: bool = False,
         use_dense_head: bool = False,
         use_ctr_modulation: bool = False,
+        use_cross_task_highway: bool = False,
     ):
         super().__init__()
         self.strides = strides
@@ -193,6 +220,7 @@ class FCOSHead(nn.Module):
         self.use_level_scales = use_level_scales
         self.use_dense_head = use_dense_head
         self.use_ctr_modulation = use_ctr_modulation
+        self.use_cross_task_highway = use_cross_task_highway
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -255,6 +283,10 @@ class FCOSHead(nn.Module):
         if use_dense_head:
             self.dense_cls_highway = DenseInterTowerHighway(in_channels)
             self.dense_reg_highway = DenseInterTowerHighway(in_channels)
+            
+        # Cross-Task Interaction Highway
+        if use_cross_task_highway:
+            self.cross_task_highway = CrossTaskHighway(in_channels)
             
         # Centerness Logit Modulation
         if use_ctr_modulation:
@@ -349,6 +381,10 @@ class FCOSHead(nn.Module):
                 reg_gate = self.gate_reg(cls_feat)
                 cls_feat = cls_feat + self.alpha_cls * (cls_feat * cls_gate)
                 reg_feat = reg_feat + self.alpha_reg * (reg_feat * reg_gate)
+                
+            # Cross-Task Dense Highway
+            if self.use_cross_task_highway:
+                cls_feat, reg_feat = self.cross_task_highway(cls_feat, reg_feat)
             
             # Box regression with per-level scaling and stride normalization
             bbox_reg = self.scales[level_idx](self.bbox_pred(reg_feat))

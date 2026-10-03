@@ -139,3 +139,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 137	6c42c15	0.736060	0.668126	4.78	DISCARD	Exp 137: Active Multi-Scale Residual Gating (25x Scale LR on PAFPN+BiFPN+SPPF) on 0.7392 Base
 138	4bf2df4	0.741099	0.774698	0.15	KEEP	Exp 138: Dense Inter-Tower Residual Highway on 0.7392 Record Base
 139	88c1d4c	0.725734	0.649919	4.39	DISCARD	Exp 139: Quality-Aware Centerness Logit Modulation on 0.7411 Base
+140	e073363	0.734725	0.825159	4.48	DISCARD	Exp 140: Bi-directional Cross-Task Interaction Highway on 0.7411 Base
