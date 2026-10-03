@@ -254,6 +254,7 @@ class FCOSHead(nn.Module):
         scale_gated_highway: bool = False,
         use_aniso_refine: bool = False,
         use_hierarchical_dense: bool = False,
+        scale_gated_hierarchical: bool = False,
     ):
         super().__init__()
         self.strides = strides
@@ -269,6 +270,7 @@ class FCOSHead(nn.Module):
         self.scale_gated_highway = scale_gated_highway
         self.use_aniso_refine = use_aniso_refine
         self.use_hierarchical_dense = use_hierarchical_dense
+        self.scale_gated_hierarchical = scale_gated_hierarchical
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -406,7 +408,7 @@ class FCOSHead(nn.Module):
         for level_idx, feature in enumerate(features):
             # Shared towers
             if self.use_dense_head:
-                if self.use_hierarchical_dense:
+                if self.use_hierarchical_dense and (not self.scale_gated_hierarchical or level_idx >= 1):
                     cls_early = self.cls_tower[:3](feature)
                     cls_mid = self.cls_tower[3:6](cls_early)
                     cls_end = self.cls_tower[6:](cls_mid)

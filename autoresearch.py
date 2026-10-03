@@ -99,6 +99,7 @@ def run_experiment(
     scale_gated_highway: bool = False,
     use_aniso_refine: bool = False,
     use_hierarchical_dense: bool = False,
+    scale_gated_hierarchical: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     two_stage: bool = False,
@@ -206,6 +207,7 @@ def run_experiment(
             model_kwargs.setdefault('use_aniso_refine', ckpt_has_aniso or use_aniso_refine)
             ckpt_has_hier = any('proj_early' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_hierarchical_dense', ckpt_has_hier or use_hierarchical_dense)
+            model_kwargs.setdefault('scale_gated_hierarchical', ckpt.get('scale_gated_hierarchical', False) or scale_gated_hierarchical)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
@@ -434,6 +436,7 @@ if __name__ == '__main__':
     parser.add_argument("--scale-gated-highway", action="store_true", help="Restrict Cross-Task Highway to P4-P7 (preserves P3 fine features)")
     parser.add_argument("--aniso-refine", action="store_true", help="Use Anisotropic Multi-Kernel Head Refinement (horizontal 1x5 + vertical 5x1 depthwise convs)")
     parser.add_argument("--hierarchical-dense", action="store_true", help="Use Hierarchical Multi-Stage Dense Highway (f1 3x3 + f2 5x5 -> f4 9x9) in head")
+    parser.add_argument("--scale-gated-hierarchical", action="store_true", help="Restrict Hierarchical Highway early f1 features to P4-P7 (preserves P3 fine features)")
     parser.add_argument("--eiou", action="store_true", help="Use Efficient IoU (EIoU) loss decomposing width/height aspect ratios")
     parser.add_argument("--two-stage", action="store_true", help="Enable automated two-stage ratchet (auto 10-min verification on new highs)")
     parser.add_argument("--verify-time", type=int, default=600, help="Stage 2 verification training time in seconds (default: 600)")
@@ -529,6 +532,8 @@ if __name__ == '__main__':
         model_kwargs['use_aniso_refine'] = True
     if args.hierarchical_dense:
         model_kwargs['use_hierarchical_dense'] = True
+    if args.scale_gated_hierarchical:
+        model_kwargs['scale_gated_hierarchical'] = True
         
     run_experiment(
         description=args.desc,
@@ -556,6 +561,7 @@ if __name__ == '__main__':
         scale_gated_highway=args.scale_gated_highway,
         use_aniso_refine=args.aniso_refine,
         use_hierarchical_dense=args.hierarchical_dense,
+        scale_gated_hierarchical=args.scale_gated_hierarchical,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         two_stage=args.two_stage,
