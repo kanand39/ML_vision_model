@@ -156,3 +156,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 154	bcc53a7	0.728975	0.842826	6.76	DISCARD	Exp 154: ATSS Dynamic Target Assigner on 0.7431 Champion Base
 155	89855d8	0.737890	0.624240	5.06	DISCARD	Exp 155: Precision-Annealed Anisotropic 4D Scale (lr=2.8e-5) on 0.7431 Champion Base
 156	004bf77	0.743739	0.976862	5.11	KEEP	Exp 156: Calibrated Anisotropic 4D Scale (ctr-pow=0.28, th=0.04) on 0.7431 Champion Base
+157	bab86c3	0.731138	0.633546	2.67	DISCARD	Exp 157: Hierarchical Multi-Stage Dense Highway + Calibrated Anisotropic Scale on 0.7437 Record Base
