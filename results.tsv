@@ -164,3 +164,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 162	fb3c714	0.707833	0.676732	3.20	DISCARD	Exp 162: High-Throughput Centerness Overlap Resolution (512px) on 0.7437 Base
 163	342cc99	0.739074	0.595629	2.60	DISCARD	Exp 163: Quality-Aware Logit Modulation + Centerness Overlap Resolution on 0.7437 Base
 164	ea9e487	0.744234	0.596021	2.44	KEEP	Exp 164: 10-Minute Deep Convergence of QALM + Centerness Overlap on 0.7437 Base
+165	4d33778	0.739030	0.575705	5.00	DISCARD	Exp 165: Precision Tail Fine-Anneal (lr=2.0e-5) on 0.7442 Record Base
