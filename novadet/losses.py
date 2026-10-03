@@ -393,6 +393,7 @@ class CombinedDetectionLoss(nn.Module):
         focal_gamma: float = 2.0,
         reg_loss_type: str = 'ciou',
         use_quality_focal: bool = False,
+        use_ctr_reg_weight: bool = False,
         class_weights: torch.Tensor = None,
     ):
         super().__init__()
@@ -403,16 +404,21 @@ class CombinedDetectionLoss(nn.Module):
         self.ctr_weight = ctr_weight
         self.reg_loss_type = reg_loss_type
         self.use_quality_focal = use_quality_focal
+        self.use_ctr_reg_weight = use_ctr_reg_weight
         
         self.focal_loss = FocalLoss(alpha=focal_alpha, gamma=focal_gamma, reduction='sum', class_weights=class_weights)
         if reg_loss_type == 'ciou':
             self.reg_loss_fn = CIoULoss(reduction='sum')
+            self.reg_loss_fn_none = CIoULoss(reduction='none')
         elif reg_loss_type == 'eiou':
             self.reg_loss_fn = EIoULoss(reduction='sum')
+            self.reg_loss_fn_none = EIoULoss(reduction='none')
         elif reg_loss_type == 'diou':
             self.reg_loss_fn = DIoULoss(reduction='sum')
+            self.reg_loss_fn_none = DIoULoss(reduction='none')
         else:
             self.reg_loss_fn = GIoULoss(reduction='sum')
+            self.reg_loss_fn_none = GIoULoss(reduction='none')
         self.giou_loss = self.reg_loss_fn  # Backward compatibility
         self.centerness_loss = nn.BCEWithLogitsLoss(reduction='sum')
     
@@ -464,7 +470,13 @@ class CombinedDetectionLoss(nn.Module):
         
         # Regression loss (only on positive samples)
         if pos_mask.sum() > 0:
-            reg_loss = self.giou_loss(bbox_pred[pos_mask], bbox_targets[pos_mask]) / num_pos
+            if self.use_ctr_reg_weight and centerness_targets is not None:
+                pos_ctr = centerness_targets[pos_mask]
+                ctr_sum = pos_ctr.sum().clamp(min=1e-4)
+                per_box_loss = self.reg_loss_fn_none(bbox_pred[pos_mask], bbox_targets[pos_mask])
+                reg_loss = (per_box_loss * pos_ctr).sum() / ctr_sum
+            else:
+                reg_loss = self.giou_loss(bbox_pred[pos_mask], bbox_targets[pos_mask]) / num_pos
         else:
             reg_loss = bbox_pred.sum() * 0.0
         

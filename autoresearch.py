@@ -448,12 +448,15 @@ if __name__ == '__main__':
     parser.add_argument("--aniso-scale", action="store_true", help="Use Aspect-Ratio Disentangled 4D Coordinate Scale Layer (l, t, r, b) per level")
     parser.add_argument("--res-upsample", action="store_true", help="Use Residual Bilinear-Nearest Cross-Scale Blending in FPN Top-Down Pathway")
     parser.add_argument("--eiou", action="store_true", help="Use Efficient IoU (EIoU) loss decomposing width/height aspect ratios")
+    parser.add_argument("--ctr-reg-weight", action="store_true", help="Weight positive sample IoU regression loss by target centerness (Tian et al., ICCV 2019)")
     parser.add_argument("--two-stage", action="store_true", help="Enable automated two-stage ratchet (auto 10-min verification on new highs)")
     parser.add_argument("--verify-time", type=int, default=600, help="Stage 2 verification training time in seconds (default: 600)")
     parser.add_argument("--sanity-floor", type=float, default=0.10, help="Hard minimum mAP sanity floor (default: 0.10)")
     args = parser.parse_args()
     
     train_kwargs = {}
+    if args.ctr_reg_weight:
+        train_kwargs['use_ctr_reg_weight'] = True
     if args.eiou:
         train_kwargs['reg_loss_type'] = 'eiou'
     if args.fpn_surgical:
