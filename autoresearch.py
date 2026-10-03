@@ -95,6 +95,9 @@ def run_experiment(
     use_dense_head: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
+    two_stage: bool = False,
+    verify_time_limit: int = 600,
+    map_sanity_floor: float = 0.10,
     score_threshold: float = 0.05,
     nms_threshold: float = 0.5,
     lr: float = None,
@@ -263,24 +266,64 @@ def run_experiment(
             exp_count = 0
     
     # Decision rule:
-    # First experiment (baseline) or improvement over best -> KEEP
+    # 1. Hard sanity check: reject degenerate / collapsed detectors
+    # 2. Stage 1 pass -> optional Stage 2 verification -> KEEP
     is_baseline = (exp_count == 0)
-    if is_baseline or (mAP > prev_best_mAP):
-        status = "KEEP"
-        running_best = mAP
-        # Save new best checkpoint
-        best_ckpt_path.parent.mkdir(parents=True, exist_ok=True)
-        if hasattr(eval_model, 'save_checkpoint'):
-            eval_model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
-        else:
-            model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
-        if time_limit >= 1000:
-            target_ckpt = CHECKPOINT_DIR / "novadet_30min_target.pt"
-            if hasattr(eval_model, 'save_checkpoint'):
-                eval_model.save_checkpoint(str(target_ckpt), metrics={'mAP': mAP, 'val_loss': final_loss})
+    if mAP < map_sanity_floor and not is_baseline:
+        status = "DISCARD"
+        running_best = prev_best_mAP
+        print(f"⚠️ MODEL COLLAPSED: mAP={mAP:.4f} < sanity floor {map_sanity_floor:.2f} -> AUTO-DISCARD")
+    elif is_baseline or (mAP > prev_best_mAP):
+        if two_stage and not is_baseline:
+            print(f"\n{'='*70}")
+            print(f"🎯 STAGE 1 PASSED: mAP={mAP:.4f} > baseline={prev_best_mAP:.4f}")
+            print(f"🚀 TRIGGERING STAGE 2 VERIFICATION ({verify_time_limit}s)...")
+            print(f"{'='*70}\n")
+            stage2_train_cfg = TrainConfig(time_limit_seconds=verify_time_limit, **train_kwargs)
+            stage2_trainer = Trainer(model=model, config=stage2_train_cfg)
+            stage2_train_res = stage2_trainer.fit()
+            stage2_eval_model = stage2_train_res.get('best_model', model)
+            stage2_eval_res = evaluator.evaluate(
+                stage2_eval_model,
+                num_batches=eval_batches,
+                score_thresh=score_threshold,
+                nms_thresh=nms_threshold,
+            )
+            stage2_mAP = stage2_eval_res['mAP']
+            stage2_loss = stage2_train_res.get('final_loss', final_loss)
+            print(f"\n📊 STAGE 2 VERIFICATION RESULT: mAP={stage2_mAP:.4f} (baseline: {prev_best_mAP:.4f})")
+            
+            if stage2_mAP >= prev_best_mAP:
+                status = "KEEP"
+                mAP = stage2_mAP
+                final_loss = stage2_loss
+                eval_model = stage2_eval_model
+                running_best = mAP
+                best_ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+                if hasattr(eval_model, 'save_checkpoint'):
+                    eval_model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
+                else:
+                    model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
+                print(f"🌟 STAGE 2 CONFIRMED & LOCKED: mAP={mAP:.4f} (previous: {prev_best_mAP:.4f}) -> KEEP")
             else:
-                model.save_checkpoint(str(target_ckpt), metrics={'mAP': mAP, 'val_loss': final_loss})
-        print(f"🌟 NEW BEST ACHIEVED: mAP={mAP:.4f} (previous: {prev_best_mAP:.4f}) -> KEEP")
+                status = "DISCARD"
+                running_best = prev_best_mAP
+                print(f"⚠️ STAGE 2 FAILED (FLUKE FILTERED): mAP={stage2_mAP:.4f} < baseline={prev_best_mAP:.4f} -> DISCARD")
+        else:
+            status = "KEEP"
+            running_best = mAP
+            best_ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+            if hasattr(eval_model, 'save_checkpoint'):
+                eval_model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
+            else:
+                model.save_checkpoint(str(best_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
+            if time_limit >= 1000:
+                target_ckpt = CHECKPOINT_DIR / "novadet_30min_target.pt"
+                if hasattr(eval_model, 'save_checkpoint'):
+                    eval_model.save_checkpoint(str(target_ckpt), metrics={'mAP': mAP, 'val_loss': final_loss})
+                else:
+                    model.save_checkpoint(str(target_ckpt), metrics={'mAP': mAP, 'val_loss': final_loss})
+            print(f"🌟 NEW BEST ACHIEVED: mAP={mAP:.4f} (previous: {prev_best_mAP:.4f}) -> KEEP")
     else:
         status = "DISCARD"
         running_best = prev_best_mAP
@@ -373,6 +416,9 @@ if __name__ == '__main__':
     parser.add_argument("--struct-context", action="store_true", help="Use Unified Structural Context (multi-rate dilation + strip convs) with zero-init projection")
     parser.add_argument("--dense-head", action="store_true", help="Use Dense Inter-Tower Residual Highway connecting intermediate convs to head output")
     parser.add_argument("--eiou", action="store_true", help="Use Efficient IoU (EIoU) loss decomposing width/height aspect ratios")
+    parser.add_argument("--two-stage", action="store_true", help="Enable automated two-stage ratchet (auto 10-min verification on new highs)")
+    parser.add_argument("--verify-time", type=int, default=600, help="Stage 2 verification training time in seconds (default: 600)")
+    parser.add_argument("--sanity-floor", type=float, default=0.10, help="Hard minimum mAP sanity floor (default: 0.10)")
     args = parser.parse_args()
     
     train_kwargs = {}
@@ -478,6 +524,9 @@ if __name__ == '__main__':
         use_dense_head=args.dense_head,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
+        two_stage=args.two_stage,
+        verify_time_limit=args.verify_time,
+        map_sanity_floor=args.sanity_floor,
         score_threshold=args.score_thresh,
         nms_threshold=args.nms_thresh,
         lr=args.lr,
