@@ -63,6 +63,7 @@ class NovaDet(nn.Module):
         use_ctr_modulation: bool = False,
         use_cross_task_highway: bool = False,
         scale_gated_highway: bool = False,
+        use_aniso_refine: bool = False,
     ):
         super().__init__()
         
@@ -87,6 +88,7 @@ class NovaDet(nn.Module):
         self.use_ctr_modulation = use_ctr_modulation
         self.use_cross_task_highway = use_cross_task_highway
         self.scale_gated_highway = scale_gated_highway
+        self.use_aniso_refine = use_aniso_refine
         
         # Backbone
         self.backbone = build_backbone(
@@ -135,6 +137,7 @@ class NovaDet(nn.Module):
             use_ctr_modulation=use_ctr_modulation,
             use_cross_task_highway=use_cross_task_highway,
             scale_gated_highway=scale_gated_highway,
+            use_aniso_refine=use_aniso_refine,
         )
     
     def forward(self, images: torch.Tensor) -> dict[str, list[torch.Tensor]]:
@@ -238,6 +241,8 @@ class NovaDet(nn.Module):
             'use_scale_aware': getattr(self, 'use_scale_aware', False),
             'use_level_scales': getattr(self, 'use_level_scales', False),
             'use_struct_context': getattr(self, 'use_struct_context', False),
+            'use_dense_head': getattr(self, 'use_dense_head', False),
+            'use_aniso_refine': getattr(self, 'use_aniso_refine', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -291,7 +296,9 @@ class NovaDet(nn.Module):
         has_cross_task = any('cross_task_highway' in k for k in checkpoint['model_state_dict'].keys())
         use_cross_task_highway = checkpoint.get('use_cross_task_highway', has_cross_task)
         scale_gated_highway = checkpoint.get('scale_gated_highway', False)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head, use_ctr_modulation=use_ctr_modulation, use_cross_task_highway=use_cross_task_highway, scale_gated_highway=scale_gated_highway)
+        has_aniso = any('aniso_refine' in k for k in checkpoint['model_state_dict'].keys())
+        use_aniso_refine = checkpoint.get('use_aniso_refine', has_aniso)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head, use_ctr_modulation=use_ctr_modulation, use_cross_task_highway=use_cross_task_highway, scale_gated_highway=scale_gated_highway, use_aniso_refine=use_aniso_refine)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:

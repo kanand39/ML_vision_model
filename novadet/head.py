@@ -176,6 +176,40 @@ class CrossTaskHighway(nn.Module):
         return cls_feat + self.reg_to_cls(reg_feat), reg_feat + self.cls_to_reg(cls_feat)
 
 
+class AnisotropicHeadRefinement(nn.Module):
+    """
+    Anisotropic Multi-Kernel Head Refinement Block.
+    
+    Decomposes 2D spatial context into complementary 1D horizontal (1x5) and 
+    vertical (5x1) depthwise strip convolutions with GroupNorm and ReLU.
+    This enables the classification head to explicitly capture extreme aspect-ratio
+    geometries (e.g. bottles, buses, trains, boats) without quadratic parameter overhead.
+    
+    Step-0 Invariant:
+    The 1x1 projection is zero-initialized (weight=0, bias=0), ensuring exact identity
+    transfer at initialization (feat_out = feat_in + 0 = feat_in).
+    """
+    def __init__(self, channels: int = 256, kernel_size: int = 5):
+        super().__init__()
+        padding = kernel_size // 2
+        self.h_conv = nn.Sequential(
+            nn.Conv2d(channels, channels, kernel_size=(1, kernel_size), padding=(0, padding), groups=channels, bias=False),
+            nn.GroupNorm(32, channels),
+            nn.ReLU(inplace=True),
+        )
+        self.v_conv = nn.Sequential(
+            nn.Conv2d(channels, channels, kernel_size=(kernel_size, 1), padding=(padding, 0), groups=channels, bias=False),
+            nn.GroupNorm(32, channels),
+            nn.ReLU(inplace=True),
+        )
+        self.proj = nn.Conv2d(channels, channels, kernel_size=1, bias=True)
+        nn.init.zeros_(self.proj.weight)
+        nn.init.zeros_(self.proj.bias)
+        
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + self.proj(self.h_conv(x) + self.v_conv(x))
+
+
 class FCOSHead(nn.Module):
     """
     Anchor-free detection head inspired by FCOS.
@@ -210,6 +244,7 @@ class FCOSHead(nn.Module):
         use_ctr_modulation: bool = False,
         use_cross_task_highway: bool = False,
         scale_gated_highway: bool = False,
+        use_aniso_refine: bool = False,
     ):
         super().__init__()
         self.strides = strides
@@ -223,6 +258,7 @@ class FCOSHead(nn.Module):
         self.use_ctr_modulation = use_ctr_modulation
         self.use_cross_task_highway = use_cross_task_highway
         self.scale_gated_highway = scale_gated_highway
+        self.use_aniso_refine = use_aniso_refine
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -293,6 +329,10 @@ class FCOSHead(nn.Module):
         # Centerness Logit Modulation
         if use_ctr_modulation:
             self.ctr_modulator = CenternessLogitModulator()
+            
+        # Anisotropic Head Refinement
+        if use_aniso_refine:
+            self.aniso_refine = AnisotropicHeadRefinement(in_channels)
             
         # Receptive Field Block multi-dilation modules
         if use_rfb:
@@ -405,8 +445,9 @@ class FCOSHead(nn.Module):
             else:
                 centerness_preds.append(ctr_out)
                 
-            # Classification predictions with optional centerness logit modulation
-            cls_out = self.cls_logits(cls_feat)
+            # Classification predictions with optional anisotropic refinement and centerness logit modulation
+            cls_feat_pred = self.aniso_refine(cls_feat) if self.use_aniso_refine else cls_feat
+            cls_out = self.cls_logits(cls_feat_pred)
             if self.use_ctr_modulation:
                 cls_out = self.ctr_modulator(cls_out, ctr_out)
             if self.use_level_scales:
