@@ -148,3 +148,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 146	7b14307	0.727355	0.717660	4.76	DISCARD	Exp 146: Residual Bilinear-Nearest Cross-Scale Blending in FPN on 0.7411 Base
 147	6058c81	0.737243	0.600749	4.78	DISCARD	Exp 147: Synergistic Hierarchical Multi-Stage Dense Highway + Anisotropic Scale on 0.7411 Base
 148	093268e	0.731655	0.687285	0.46	DISCARD	Exp 148: 10-Minute Deep Convergence Harvest on 0.7411 Champion Base
+149	e86755d	0.743099	0.699055	0.91	KEEP	Exp 149: Centerness-Weighted IoU Regression Loss on 0.7411 Champion Base
