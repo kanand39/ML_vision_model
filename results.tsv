@@ -159,3 +159,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 157	bab86c3	0.731138	0.633546	2.67	DISCARD	Exp 157: Hierarchical Multi-Stage Dense Highway + Calibrated Anisotropic Scale on 0.7437 Record Base
 158	f0e0ca5	0.736782	0.838459	1.92	DISCARD	Exp 158: Decoupled Aspect-Ratio EIoU Loss + Anisotropic 4D Scale on 0.7437 Record Base
 159	70f9301	0.739554	0.770193	1.51	DISCARD	Exp 159: Low-Jitter Fine-Anneal (lr=2.5e-5, mosaic=0.20) on 0.7437 Record Base
+160	be9db6a	0.736592	0.728757	1.10	DISCARD	Exp 160: DyHead Scale-Aware Channel Gate + Anisotropic Scale on 0.7437 Record Base

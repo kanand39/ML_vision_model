@@ -470,6 +470,9 @@ class Trainer:
                     print(f"\n⏱ Time limit reached ({elapsed:.1f}s)")
                     break
                 
+                # Move to device first for GPU-accelerated operations
+                images = images.to(self.device)
+                
                 # Multi-scale training jitter: randomly sample resolution every 8 batches
                 if getattr(self.config, 'multiscale_training', False):
                     if batches_processed % 8 == 0:
@@ -481,9 +484,6 @@ class Trainer:
                         for t in targets:
                             if t['boxes'].shape[0] > 0:
                                 t['boxes'] = t['boxes'] * scale_factor
-                
-                # Move to device
-                images = images.to(self.device)
                 
                 # Forward pass
                 predictions = self.model(images)
