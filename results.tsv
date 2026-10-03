@@ -145,3 +145,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 143	ab66a65	0.737954	0.795293	4.87	DISCARD	Exp 143: Hierarchical Multi-Stage Dense Highway (f1 3x3 + f2 5x5 -> f4 9x9) on 0.7411 Base
 144	730b439	0.732078	0.759043	3.78	DISCARD	Exp 144: Scale-Gated Hierarchical Dense Highway (P3 protected, P4-P7 active) on 0.7411 Base
 145	d96444a	0.742647	0.902856	4.47	DISCARD	Exp 145: Anisotropic 4D Coordinate Scale Layer on 0.7411 Champion Base
+146	7b14307	0.727355	0.717660	4.76	DISCARD	Exp 146: Residual Bilinear-Nearest Cross-Scale Blending in FPN on 0.7411 Base
