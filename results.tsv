@@ -152,3 +152,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 150	c8955e0	0.744948	0.721680	4.76	DISCARD	Exp 150: Anisotropic 4D Coordinate Scale Layer + Centerness-Weighted IoU on 0.7431 Champion Base
 151	0bc0275	0.730355	0.540276	4.56	DISCARD	Exp 151: Hierarchical Multi-Stage Dense Highway + Centerness-Weighted IoU on 0.7431 Champion Base
 152	ff37f18	0.729375	0.753528	4.90	DISCARD	Exp 152: Centerness-Weighted IoU Convergence Harvest on 0.7431 Champion Base
+153	2f43def	0.736205	0.889896	4.88	DISCARD	Exp 153: Anisotropic 4D Scale Layer + Centerness-Weighted IoU on 0.7431 Champion Base
