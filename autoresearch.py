@@ -101,6 +101,7 @@ def run_experiment(
     use_hierarchical_dense: bool = False,
     scale_gated_hierarchical: bool = False,
     use_aniso_scale: bool = False,
+    use_res_upsample: bool = False,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     two_stage: bool = False,
@@ -211,6 +212,8 @@ def run_experiment(
             model_kwargs.setdefault('scale_gated_hierarchical', ckpt.get('scale_gated_hierarchical', False) or scale_gated_hierarchical)
             ckpt_has_aniso_scale = any('delta_scale' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_aniso_scale', ckpt_has_aniso_scale or use_aniso_scale)
+            ckpt_has_res_up = any('upsample_alphas' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_res_upsample', ckpt_has_res_up or use_res_upsample)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
@@ -297,12 +300,14 @@ def run_experiment(
         if two_stage and not is_baseline:
             print(f"\n{'='*70}")
             print(f"🎯 STAGE 1 PASSED: mAP={mAP:.4f} > baseline={prev_best_mAP:.4f}")
-            print(f"🚀 TRIGGERING STAGE 2 VERIFICATION ({verify_time_limit}s)...")
+            print(f"🚀 TRIGGERING STAGE 2 VERIFICATION ({verify_time_limit}s from baseline)...")
             print(f"{'='*70}\n")
+            stage2_model = NovaDet(num_classes=20, **model_kwargs).to(device)
+            stage2_model.load_state_dict(ckpt['model_state_dict'], strict=False)
             stage2_train_cfg = TrainConfig(time_limit_seconds=verify_time_limit, **train_kwargs)
-            stage2_trainer = Trainer(model=model, train_config=stage2_train_cfg, device=device)
+            stage2_trainer = Trainer(model=stage2_model, train_config=stage2_train_cfg, device=device)
             stage2_train_res = stage2_trainer.train_one_run(dataloader=train_loader, time_limit=verify_time_limit)
-            stage2_eval_model = stage2_trainer.get_eval_model() if hasattr(stage2_trainer, 'get_eval_model') else model
+            stage2_eval_model = stage2_trainer.get_eval_model() if hasattr(stage2_trainer, 'get_eval_model') else stage2_model
             stage2_eval_res = evaluator.evaluate(stage2_eval_model, val_loader, max_batches=eval_batches)
             stage2_mAP = stage2_eval_res.get('mAP', 0.0)
             stage2_loss = stage2_train_res.get('final_loss', final_loss)
@@ -441,6 +446,7 @@ if __name__ == '__main__':
     parser.add_argument("--hierarchical-dense", action="store_true", help="Use Hierarchical Multi-Stage Dense Highway (f1 3x3 + f2 5x5 -> f4 9x9) in head")
     parser.add_argument("--scale-gated-hierarchical", action="store_true", help="Restrict Hierarchical Highway early f1 features to P4-P7 (preserves P3 fine features)")
     parser.add_argument("--aniso-scale", action="store_true", help="Use Aspect-Ratio Disentangled 4D Coordinate Scale Layer (l, t, r, b) per level")
+    parser.add_argument("--res-upsample", action="store_true", help="Use Residual Bilinear-Nearest Cross-Scale Blending in FPN Top-Down Pathway")
     parser.add_argument("--eiou", action="store_true", help="Use Efficient IoU (EIoU) loss decomposing width/height aspect ratios")
     parser.add_argument("--two-stage", action="store_true", help="Enable automated two-stage ratchet (auto 10-min verification on new highs)")
     parser.add_argument("--verify-time", type=int, default=600, help="Stage 2 verification training time in seconds (default: 600)")
@@ -540,6 +546,8 @@ if __name__ == '__main__':
         model_kwargs['scale_gated_hierarchical'] = True
     if args.aniso_scale:
         model_kwargs['use_aniso_scale'] = True
+    if args.res_upsample:
+        model_kwargs['use_res_upsample'] = True
         
     run_experiment(
         description=args.desc,
@@ -569,6 +577,7 @@ if __name__ == '__main__':
         use_hierarchical_dense=args.hierarchical_dense,
         scale_gated_hierarchical=args.scale_gated_hierarchical,
         use_aniso_scale=args.aniso_scale,
+        use_res_upsample=args.res_upsample,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         two_stage=args.two_stage,

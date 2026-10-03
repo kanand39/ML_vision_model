@@ -69,6 +69,7 @@ class FPN(nn.Module):
         use_pafpn: bool = False,
         use_sppf: bool = False,
         use_bifpn_skips: bool = False,
+        use_res_upsample: bool = False,
     ):
         super().__init__()
         
@@ -77,9 +78,16 @@ class FPN(nn.Module):
         self.use_pafpn = use_pafpn
         self.use_sppf = use_sppf
         self.use_bifpn_skips = use_bifpn_skips
+        self.use_res_upsample = use_res_upsample
         
         if use_sppf:
             self.sppf = SPPF(out_channels, out_channels)
+            
+        if use_res_upsample:
+            self.upsample_alphas = nn.ParameterList([
+                nn.Parameter(torch.zeros(1))
+                for _ in range(len(in_channels_list) - 1)
+            ])
         
         # Lateral connections (1x1 convolutions)
         self.lateral_convs = nn.ModuleList()
@@ -170,11 +178,20 @@ class FPN(nn.Module):
         # Top-down pathway (from P5 to P3)
         for i in range(len(laterals) - 1, 0, -1):
             # Upsample higher level and add to lower level
+            tgt_size = laterals[i - 1].shape[2:]
             upsampled = F.interpolate(
                 laterals[i],
-                size=laterals[i - 1].shape[2:],
+                size=tgt_size,
                 mode='nearest',
             )
+            if self.use_res_upsample:
+                upsampled_bi = F.interpolate(
+                    laterals[i],
+                    size=tgt_size,
+                    mode='bilinear',
+                    align_corners=False,
+                )
+                upsampled = upsampled + self.upsample_alphas[i - 1] * (upsampled_bi - upsampled)
             laterals[i - 1] = laterals[i - 1] + upsampled
         
         # Apply output convolutions
