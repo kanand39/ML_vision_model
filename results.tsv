@@ -143,3 +143,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 141	3a99884	0.734128	0.773966	4.48	DISCARD	Exp 141: Scale-Gated Cross-Task Highway (P4-P7 active, P3 protected) on 0.7411 Base
 142	13fdd7a	0.733009	0.760969	4.24	DISCARD	Exp 142: Anisotropic Multi-Kernel Head Refinement on 0.7411 Base
 143	ab66a65	0.737954	0.795293	4.87	DISCARD	Exp 143: Hierarchical Multi-Stage Dense Highway (f1 3x3 + f2 5x5 -> f4 9x9) on 0.7411 Base
+144	730b439	0.732078	0.759043	3.78	DISCARD	Exp 144: Scale-Gated Hierarchical Dense Highway (P3 protected, P4-P7 active) on 0.7411 Base
