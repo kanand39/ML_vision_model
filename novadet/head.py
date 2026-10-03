@@ -118,21 +118,29 @@ class CenternessGeometricAdapter(nn.Module):
 class DenseInterTowerHighway(nn.Module):
     """
     Dense Inter-Tower Residual Highway.
-    Connects intermediate stage representation (receptive field 5x5) to the final
-    tower output (receptive field 9x9) with a 1x1 conv projection:
-    out = end_feat + proj(mid_feat)
+    Connects early (receptive field 3x3) and intermediate (receptive field 5x5) stage
+    representations to the final tower output (receptive field 9x9) with 1x1 conv projections:
+    out = end_feat + proj(mid_feat) [+ proj_early(early_feat)]
     
     Zero-initialized to preserve exact checkpoint representations at step 0 while
     routing multi-scale spatial features and unhindered gradient flow directly to early layers.
     """
-    def __init__(self, in_channels: int = 256):
+    def __init__(self, in_channels: int = 256, use_hierarchical: bool = False):
         super().__init__()
+        self.use_hierarchical = use_hierarchical
         self.proj = nn.Conv2d(in_channels, in_channels, kernel_size=1, bias=True)
         nn.init.zeros_(self.proj.weight)
         nn.init.zeros_(self.proj.bias)
+        if use_hierarchical:
+            self.proj_early = nn.Conv2d(in_channels, in_channels, kernel_size=1, bias=True)
+            nn.init.zeros_(self.proj_early.weight)
+            nn.init.zeros_(self.proj_early.bias)
         
-    def forward(self, mid_feat: torch.Tensor, end_feat: torch.Tensor) -> torch.Tensor:
-        return end_feat + self.proj(mid_feat)
+    def forward(self, mid_feat: torch.Tensor, end_feat: torch.Tensor, early_feat: torch.Tensor = None) -> torch.Tensor:
+        out = end_feat + self.proj(mid_feat)
+        if self.use_hierarchical and early_feat is not None:
+            out = out + self.proj_early(early_feat)
+        return out
 
 
 class CenternessLogitModulator(nn.Module):
@@ -245,6 +253,7 @@ class FCOSHead(nn.Module):
         use_cross_task_highway: bool = False,
         scale_gated_highway: bool = False,
         use_aniso_refine: bool = False,
+        use_hierarchical_dense: bool = False,
     ):
         super().__init__()
         self.strides = strides
@@ -259,6 +268,7 @@ class FCOSHead(nn.Module):
         self.use_cross_task_highway = use_cross_task_highway
         self.scale_gated_highway = scale_gated_highway
         self.use_aniso_refine = use_aniso_refine
+        self.use_hierarchical_dense = use_hierarchical_dense
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -319,8 +329,8 @@ class FCOSHead(nn.Module):
             
         # Dense Inter-Tower Residual Highways
         if use_dense_head:
-            self.dense_cls_highway = DenseInterTowerHighway(in_channels)
-            self.dense_reg_highway = DenseInterTowerHighway(in_channels)
+            self.dense_cls_highway = DenseInterTowerHighway(in_channels, use_hierarchical=use_hierarchical_dense)
+            self.dense_reg_highway = DenseInterTowerHighway(in_channels, use_hierarchical=use_hierarchical_dense)
             
         # Cross-Task Interaction Highway
         if use_cross_task_highway:
@@ -396,13 +406,24 @@ class FCOSHead(nn.Module):
         for level_idx, feature in enumerate(features):
             # Shared towers
             if self.use_dense_head:
-                cls_mid = self.cls_tower[:6](feature)
-                cls_end = self.cls_tower[6:](cls_mid)
-                cls_feat = self.dense_cls_highway(cls_mid, cls_end)
-                
-                reg_mid = self.reg_tower[:6](feature)
-                reg_end = self.reg_tower[6:](reg_mid)
-                reg_feat = self.dense_reg_highway(reg_mid, reg_end)
+                if self.use_hierarchical_dense:
+                    cls_early = self.cls_tower[:3](feature)
+                    cls_mid = self.cls_tower[3:6](cls_early)
+                    cls_end = self.cls_tower[6:](cls_mid)
+                    cls_feat = self.dense_cls_highway(cls_mid, cls_end, cls_early)
+                    
+                    reg_early = self.reg_tower[:3](feature)
+                    reg_mid = self.reg_tower[3:6](reg_early)
+                    reg_end = self.reg_tower[6:](reg_mid)
+                    reg_feat = self.dense_reg_highway(reg_mid, reg_end, reg_early)
+                else:
+                    cls_mid = self.cls_tower[:6](feature)
+                    cls_end = self.cls_tower[6:](cls_mid)
+                    cls_feat = self.dense_cls_highway(cls_mid, cls_end)
+                    
+                    reg_mid = self.reg_tower[:6](feature)
+                    reg_end = self.reg_tower[6:](reg_mid)
+                    reg_feat = self.dense_reg_highway(reg_mid, reg_end)
             else:
                 cls_feat = self.cls_tower(feature)
                 reg_feat = self.reg_tower(feature)
