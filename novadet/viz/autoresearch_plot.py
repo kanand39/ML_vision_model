@@ -557,7 +557,162 @@ def plot_val_loss_progress(
     print(f"Saved modern validation loss plot to {out_file}")
 
 
+def plot_pareto_frontier(
+    tsv_path: str = "results.tsv",
+    output_path: str = "plots/pareto_frontier.png",
+):
+    """
+    Generate modern aesthetic Pareto Frontier plot: Accuracy (mAP) vs. Latency / FPS.
+    
+    Highlights non-dominated frontier configurations showing architectural progress
+    without latency bloat.
+    """
+    tsv_file = Path(tsv_path)
+    if not tsv_file.exists():
+        return
+        
+    df = pd.read_csv(tsv_path, sep='\t')
+    if len(df) == 0:
+        return
+        
+    df['mAP'] = pd.to_numeric(df['mAP'], errors='coerce')
+    df['fps'] = pd.to_numeric(df['fps'], errors='coerce')
+    df = df.dropna(subset=['mAP', 'fps'])
+    df = df[(df['fps'] >= 1.0) & (df['mAP'] >= 0.15)].copy()
+    df['latency_ms'] = 1000.0 / df['fps']
+    
+    # Compute Pareto frontier (strictly non-dominated: higher mAP at lower/equal latency)
+    sorted_df = df.sort_values(by='latency_ms', ascending=True)
+    pareto_rows = []
+    max_map = -1.0
+    for _, row in sorted_df.iterrows():
+        if row['mAP'] > max_map:
+            pareto_rows.append(row)
+            max_map = row['mAP']
+    pareto_df = pd.DataFrame(pareto_rows)
+    
+    plt.rcParams['font.family'] = 'sans-serif'
+    plt.rcParams['font.sans-serif'] = ['DejaVu Sans', 'Arial', 'Helvetica', 'sans-serif']
+    
+    fig, ax = plt.subplots(figsize=(15, 8.2), dpi=220)
+    
+    # Dark modern palette
+    bg_fig = '#0c1222'
+    bg_ax = '#0f172a'
+    fig.patch.set_facecolor(bg_fig)
+    ax.set_facecolor(bg_ax)
+    
+    # Grid lines
+    ax.grid(True, linestyle=':', alpha=0.20, color='#94a3b8', zorder=1)
+    
+    # Scatter points colored by era
+    c_early = '#64748b'    # Exps 1-36
+    c_neck = '#0284c7'     # Exps 37-74
+    c_attn = '#8b5cf6'     # Exps 75-130
+    c_highway = '#10b981'  # Exps 131+
+    
+    m_early = df['experiment'] <= 36
+    m_neck = (df['experiment'] > 36) & (df['experiment'] <= 74)
+    m_attn = (df['experiment'] > 74) & (df['experiment'] <= 130)
+    m_highway = df['experiment'] > 130
+    
+    ax.scatter(df.loc[m_early, 'latency_ms'], df.loc[m_early, 'mAP'],
+               color=c_early, alpha=0.45, s=36, label='Phase 1: Baseline FCOS (Exps 1-36)', zorder=3)
+    ax.scatter(df.loc[m_neck, 'latency_ms'], df.loc[m_neck, 'mAP'],
+               color=c_neck, alpha=0.55, s=42, label='Phase 2: Balanced PAFPN (Exps 37-74)', zorder=3)
+    ax.scatter(df.loc[m_attn, 'latency_ms'], df.loc[m_attn, 'mAP'],
+               color=c_attn, alpha=0.60, s=46, label='Phase 3: Multi-Scale Attention (Exps 75-130)', zorder=3)
+    ax.scatter(df.loc[m_highway, 'latency_ms'], df.loc[m_highway, 'mAP'],
+               color=c_highway, alpha=0.75, s=54, label='Phase 4: Inter-Tower Highway & Ctr-IoU (Exps 131+)', zorder=4)
+               
+    # Draw Pareto Frontier
+    ax.plot(pareto_df['latency_ms'], pareto_df['mAP'],
+            color='#38bdf8', linewidth=2.8, linestyle='-', zorder=6, label='NovaDet Pareto Frontier')
+    ax.scatter(pareto_df['latency_ms'], pareto_df['mAP'],
+               color='#f8fafc', edgecolor='#0284c7', linewidth=2.0, s=90, zorder=7)
+               
+    # Highlight all-time champion
+    best_row = df.loc[df['mAP'].idxmax()]
+    ax.scatter(best_row['latency_ms'], best_row['mAP'],
+               color='#fbbf24', edgecolor='#ffffff', linewidth=2.2, s=210, marker='*', zorder=10,
+               label=f"All-Time Champion: Exp {int(best_row['experiment'])} ({best_row['mAP']:.4f} mAP)")
+               
+    # Annotations on key frontier milestones
+    for _, r in pareto_df.iterrows():
+        exp = int(r['experiment'])
+        lat = r['latency_ms']
+        m = r['mAP']
+        
+        # Select salient milestones to annotate cleanly
+        if exp in [12, 58, 123, 138, 149, 150]:
+            label_text = f"Exp {exp}: {m:.3f} mAP\n({r['fps']:.1f} FPS / {lat:.0f}ms)"
+            oy = 22 if exp not in [138, 150] else -38
+            ox = -35 if lat > 180 else 25
+            ax.annotate(
+                label_text,
+                xy=(lat, m),
+                xytext=(ox, oy),
+                textcoords="offset points",
+                fontsize=8.5,
+                fontweight='bold',
+                color='#ffffff',
+                bbox=dict(boxstyle="round,pad=0.35,rounding_size=0.25", facecolor='#1e293b', edgecolor='#38bdf8', linewidth=1.1, alpha=0.92),
+                arrowprops=dict(arrowstyle="->", color='#38bdf8', lw=1.1, shrinkA=2, shrinkB=4),
+                zorder=9,
+            )
+            
+    # Title & Labels
+    ax.set_title(
+        f"NovaDet Detection Pareto Frontier: Accuracy vs. Inference Latency (Exp 1 - {len(df)})",
+        fontsize=15,
+        fontweight='bold',
+        color='#f8fafc',
+        pad=18,
+        ha='center',
+    )
+    
+    ax.set_xlabel("Inference Latency (ms/image) — Lower is Faster", fontsize=11, fontweight='medium', color='#94a3b8', labelpad=10)
+    ax.set_ylabel("Validation mAP@0.5 — Higher is Better", fontsize=11, fontweight='medium', color='#94a3b8', labelpad=10)
+    
+    # Secondary Top X-Axis for FPS
+    ax_top = ax.secondary_xaxis('top', functions=(lambda lat: 1000.0 / np.maximum(lat, 1e-4), lambda fps: 1000.0 / np.maximum(fps, 1e-4)))
+    ax_top.set_xlabel("Inference Throughput (FPS) — Higher is Faster", fontsize=11, fontweight='medium', color='#38bdf8', labelpad=10)
+    ax_top.tick_params(colors='#38bdf8', labelsize=9.5)
+    
+    # Set reasonable axis bounds
+    ax.set_xlim(60, 320)
+    ax.set_ylim(0.40, 0.78)
+    
+    # Ticks & Spines
+    ax.tick_params(colors='#94a3b8', labelsize=9.5)
+    for spine in ax.spines.values():
+        spine.set_color('#334155')
+        spine.set_linewidth(1.0)
+        
+    # Legend
+    legend = ax.legend(
+        loc='lower right',
+        framealpha=0.94,
+        facecolor='#0d1527',
+        edgecolor='#1e293b',
+        fontsize=9,
+        labelcolor='#e2e8f0',
+        borderpad=0.7,
+        handletextpad=0.5,
+    )
+    legend.get_frame().set_linewidth(1.0)
+    
+    plt.tight_layout()
+    out_file = Path(output_path)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(out_file, dpi=220, bbox_inches='tight', facecolor=fig.get_facecolor(), edgecolor='none')
+    plt.close()
+    
+    print(f"Saved modern Pareto frontier plot to {out_file}")
+
+
 if __name__ == '__main__':
     plot_autoresearch_progress()
     plot_val_loss_progress()
+    plot_pareto_frontier()
 

@@ -23,12 +23,13 @@ from novadet.model import NovaDet
 from novadet.data.dataloader import create_train_dataloader, create_val_dataloader
 from novadet.engine.trainer import Trainer
 from novadet.engine.evaluator import Evaluator
-from novadet.viz.autoresearch_plot import plot_autoresearch_progress, plot_val_loss_progress
+from novadet.viz.autoresearch_plot import plot_autoresearch_progress, plot_val_loss_progress, plot_pareto_frontier
 
 
 TSV_PATH = PROJECT_ROOT / "results.tsv"
 PROGRESS_PNG = PROJECT_ROOT / "plots" / "progress.png"
 LOSS_PNG = PROJECT_ROOT / "plots" / "val_loss.png"
+PARETO_PNG = PROJECT_ROOT / "plots" / "pareto_frontier.png"
 
 
 def get_current_commit() -> str:
@@ -370,6 +371,10 @@ def run_experiment(
     plot_val_loss_progress(
         tsv_path=str(TSV_PATH),
         output_path=str(LOSS_PNG),
+    )
+    plot_pareto_frontier(
+        tsv_path=str(TSV_PATH),
+        output_path=str(PARETO_PNG),
     )
     
     # Summary Output

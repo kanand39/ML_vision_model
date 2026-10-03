@@ -151,3 +151,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 149	e86755d	0.743099	0.699055	0.91	KEEP	Exp 149: Centerness-Weighted IoU Regression Loss on 0.7411 Champion Base
 150	c8955e0	0.744948	0.721680	4.76	DISCARD	Exp 150: Anisotropic 4D Coordinate Scale Layer + Centerness-Weighted IoU on 0.7431 Champion Base
 151	0bc0275	0.730355	0.540276	4.56	DISCARD	Exp 151: Hierarchical Multi-Stage Dense Highway + Centerness-Weighted IoU on 0.7431 Champion Base
+152	ff37f18	0.729375	0.753528	4.90	DISCARD	Exp 152: Centerness-Weighted IoU Convergence Harvest on 0.7431 Champion Base
