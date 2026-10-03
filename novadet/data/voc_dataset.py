@@ -155,10 +155,19 @@ class MosaicDataset(Dataset):
         mosaic_prob: float = 0.5,
         base_transform = None,
     ):
+        import multiprocessing
         self.dataset = dataset
         self.image_size = image_size
-        self.mosaic_prob = mosaic_prob
+        self._mosaic_prob = multiprocessing.Value('d', float(mosaic_prob))
         self.base_transform = base_transform
+    
+    @property
+    def mosaic_prob(self) -> float:
+        return float(self._mosaic_prob.value)
+        
+    @mosaic_prob.setter
+    def mosaic_prob(self, value: float):
+        self._mosaic_prob.value = float(value)
     
     def __len__(self) -> int:
         return len(self.dataset)

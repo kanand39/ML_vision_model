@@ -459,9 +459,15 @@ if __name__ == '__main__':
     parser.add_argument("--two-stage", action="store_true", help="Enable automated two-stage ratchet (auto 10-min verification on new highs)")
     parser.add_argument("--verify-time", type=int, default=600, help="Stage 2 verification training time in seconds (default: 600)")
     parser.add_argument("--sanity-floor", type=float, default=0.10, help="Hard minimum mAP sanity floor (default: 0.10)")
+    parser.add_argument("--overlap-criterion", type=str, default="area", choices=["area", "centerness"], help="Target assignment overlap contention resolution ('area' or 'centerness')")
+    parser.add_argument("--close-mosaic", action="store_true", help="Zero out mosaic_prob in final 15%% of training budget")
     args = parser.parse_args()
     
     train_kwargs = {}
+    if args.overlap_criterion != 'area':
+        train_kwargs['overlap_criterion'] = args.overlap_criterion
+    if args.close_mosaic:
+        train_kwargs['close_mosaic'] = True
     if args.ctr_reg_weight:
         train_kwargs['use_ctr_reg_weight'] = True
     if args.eiou:

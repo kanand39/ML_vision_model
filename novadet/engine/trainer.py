@@ -51,11 +51,19 @@ class FCOSTargetAssigner:
     constrained by per-level size limits.
     """
     
-    def __init__(self, strides: list[int], object_sizes: list[list[int]], num_classes: int, center_sampling_radius: float = 0.0):
+    def __init__(
+        self,
+        strides: list[int],
+        object_sizes: list[list[int]],
+        num_classes: int,
+        center_sampling_radius: float = 0.0,
+        overlap_criterion: str = 'area',
+    ):
         self.strides = strides
         self.object_sizes = object_sizes
         self.num_classes = num_classes
         self.center_sampling_radius = center_sampling_radius
+        self.overlap_criterion = overlap_criterion
     
     def assign(
         self,
@@ -126,24 +134,34 @@ class FCOSTargetAssigner:
             # Combined mask
             valid_mask = inside_mask & size_mask  # (N, M)
             
-            # For each point, find the best GT (smallest area)
-            gt_areas = (gt_boxes[:, 2] - gt_boxes[:, 0]) * (gt_boxes[:, 3] - gt_boxes[:, 1])  # (M,)
-            gt_areas = gt_areas.unsqueeze(0).expand(num_points, -1)  # (N, M)
-            
-            # Set invalid areas to very large
-            gt_areas = gt_areas.clone()
-            gt_areas[~valid_mask] = float('inf')
-            
-            # Best GT for each point
-            min_areas, best_gt_idx = gt_areas.min(dim=1)  # (N,)
+            if self.overlap_criterion == 'centerness':
+                # Centerness-based overlap resolution: assigns contention points to the GT box with highest centerness
+                lr_mat = torch.min(reg_targets_per_gt[:, :, 0], reg_targets_per_gt[:, :, 2]) / \
+                         torch.max(reg_targets_per_gt[:, :, 0], reg_targets_per_gt[:, :, 2]).clamp(min=1e-7)
+                tb_mat = torch.min(reg_targets_per_gt[:, :, 1], reg_targets_per_gt[:, :, 3]) / \
+                         torch.max(reg_targets_per_gt[:, :, 1], reg_targets_per_gt[:, :, 3]).clamp(min=1e-7)
+                ctr_matrix = torch.sqrt(lr_mat * tb_mat)
+                ctr_matrix = ctr_matrix.clone()
+                ctr_matrix[~valid_mask] = -1.0
+                max_ctr, best_gt_idx = ctr_matrix.max(dim=1)
+                pos_mask = max_ctr > 0
+            else:
+                # Standard FCOS: For each point, find the best GT (smallest area)
+                gt_areas = (gt_boxes[:, 2] - gt_boxes[:, 0]) * (gt_boxes[:, 3] - gt_boxes[:, 1])  # (M,)
+                gt_areas = gt_areas.unsqueeze(0).expand(num_points, -1)  # (N, M)
+                
+                # Set invalid areas to very large
+                gt_areas = gt_areas.clone()
+                gt_areas[~valid_mask] = float('inf')
+                
+                # Best GT for each point
+                min_areas, best_gt_idx = gt_areas.min(dim=1)  # (N,)
+                pos_mask = min_areas < float('inf')
             
             # Build targets
             cls_target = torch.zeros(num_points, dtype=torch.long, device=device)
             reg_target = torch.zeros(num_points, 4, dtype=torch.float32, device=device)
             ctr_target = torch.zeros(num_points, dtype=torch.float32, device=device)
-            
-            # Points with valid assignments
-            pos_mask = min_areas < float('inf')
             
             if pos_mask.sum() > 0:
                 pos_indices = pos_mask.nonzero(as_tuple=True)[0]
@@ -152,13 +170,16 @@ class FCOSTargetAssigner:
                 cls_target[pos_mask] = gt_labels[assigned_gt]
                 reg_target[pos_mask] = reg_targets_per_gt[pos_indices, assigned_gt]
                 
-                # Centerness: sqrt(min(l,r)/max(l,r) * min(t,b)/max(t,b))
-                assigned_reg = reg_target[pos_mask]
-                lr = torch.min(assigned_reg[:, 0], assigned_reg[:, 2]) / \
-                     torch.max(assigned_reg[:, 0], assigned_reg[:, 2]).clamp(min=1e-7)
-                tb = torch.min(assigned_reg[:, 1], assigned_reg[:, 3]) / \
-                     torch.max(assigned_reg[:, 1], assigned_reg[:, 3]).clamp(min=1e-7)
-                ctr_target[pos_mask] = torch.sqrt(lr * tb)
+                if self.overlap_criterion == 'centerness':
+                    ctr_target[pos_mask] = max_ctr[pos_mask]
+                else:
+                    # Centerness: sqrt(min(l,r)/max(l,r) * min(t,b)/max(t,b))
+                    assigned_reg = reg_target[pos_mask]
+                    lr = torch.min(assigned_reg[:, 0], assigned_reg[:, 2]) / \
+                         torch.max(assigned_reg[:, 0], assigned_reg[:, 2]).clamp(min=1e-7)
+                    tb = torch.min(assigned_reg[:, 1], assigned_reg[:, 3]) / \
+                         torch.max(assigned_reg[:, 1], assigned_reg[:, 3]).clamp(min=1e-7)
+                    ctr_target[pos_mask] = torch.sqrt(lr * tb)
             
             all_cls_targets.append(cls_target)
             all_reg_targets.append(reg_target)
@@ -408,6 +429,7 @@ class Trainer:
                 object_sizes=self.config.object_sizes_of_interest,
                 num_classes=ModelConfig().num_classes,
                 center_sampling_radius=getattr(self.config, 'center_sampling_radius', 0.0),
+                overlap_criterion=getattr(self.config, 'overlap_criterion', 'area'),
             )
         
         # Model EMA
@@ -469,6 +491,15 @@ class Trainer:
                 if elapsed >= time_limit:
                     print(f"\n⏱ Time limit reached ({elapsed:.1f}s)")
                     break
+                
+                # Check close-mosaic schedule in the final fraction of time limit
+                if getattr(self.config, 'close_mosaic', False) and not getattr(self, '_mosaic_closed', False):
+                    close_ratio = getattr(self.config, 'close_mosaic_ratio', 0.15)
+                    if elapsed >= time_limit * (1.0 - close_ratio):
+                        if hasattr(dataloader.dataset, 'mosaic_prob'):
+                            dataloader.dataset.mosaic_prob = 0.0
+                            self._mosaic_closed = True
+                            print(f"\n[Close-Mosaic] Time elapsed >= {int((1.0 - close_ratio)*100)}%: zeroed mosaic_prob to 0.0 for clean tail fine-tuning!")
                 
                 # Move to device first for GPU-accelerated operations
                 images = images.to(self.device)

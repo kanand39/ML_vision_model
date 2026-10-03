@@ -99,6 +99,13 @@ class TrainConfig:
     use_atss: bool = False
     atss_topk: int = 9
     
+    # Overlap Contention Resolution ('area' or 'centerness')
+    overlap_criterion: str = 'area'
+    
+    # Close-Mosaic training schedule
+    close_mosaic: bool = False
+    close_mosaic_ratio: float = 0.15
+    
     # Multi-scale training jitter
     multiscale_training: bool = False
     
