@@ -85,6 +85,7 @@ class TrainConfig:
     focal_gamma: float = 2.0
     reg_loss_type: str = 'ciou'
     use_quality_focal: bool = False
+    use_ctr_reg_weight: bool = False
     class_weights: object = None
     
     # EMA (Exponential Moving Average)
