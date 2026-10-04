@@ -168,3 +168,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 166	599d210	0.739472	0.675578	4.24	DISCARD	Exp 166: Soft Centerness Target (pow=0.38) + Calibrated Post-Processing on 0.7442 Base
 167	953c24a	0.729594	0.648355	4.60	DISCARD	Exp 167: 10-Min Deep Convergence of Soft Centerness (pow=0.38) on 0.7442 Base
 168	b09c08f	0.742942	0.684112	4.47	DISCARD	Exp 168: Precision Fine-Anneal (lr=2.4e-5) with Calibrated Post-Processing on 0.7442 Base
+169	4b18658	0.717512	0.542231	4.58	DISCARD	Exp 169: 10-Minute Deep Convergence Harvest with Calibrated Post-Processing on 0.7442 Base
