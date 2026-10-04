@@ -101,6 +101,7 @@ class TrainConfig:
     
     # Overlap Contention Resolution ('area' or 'centerness')
     overlap_criterion: str = 'area'
+    centerness_target_power: float = 0.5  # Exponent for centerness target computation (default 0.5 = sqrt)
     
     # Close-Mosaic training schedule
     close_mosaic: bool = False

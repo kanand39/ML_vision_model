@@ -461,9 +461,12 @@ if __name__ == '__main__':
     parser.add_argument("--sanity-floor", type=float, default=0.10, help="Hard minimum mAP sanity floor (default: 0.10)")
     parser.add_argument("--overlap-criterion", type=str, default="area", choices=["area", "centerness"], help="Target assignment overlap contention resolution ('area' or 'centerness')")
     parser.add_argument("--close-mosaic", action="store_true", help="Zero out mosaic_prob in final 15%% of training budget")
+    parser.add_argument("--ctr-target-power", type=float, default=0.5, help="Exponent for target centerness computation (default: 0.5 = sqrt)")
     args = parser.parse_args()
     
     train_kwargs = {}
+    if args.ctr_target_power != 0.5:
+        train_kwargs['centerness_target_power'] = args.ctr_target_power
     if args.overlap_criterion != 'area':
         train_kwargs['overlap_criterion'] = args.overlap_criterion
     if args.close_mosaic:

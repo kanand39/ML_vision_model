@@ -58,12 +58,14 @@ class FCOSTargetAssigner:
         num_classes: int,
         center_sampling_radius: float = 0.0,
         overlap_criterion: str = 'area',
+        centerness_target_power: float = 0.5,
     ):
         self.strides = strides
         self.object_sizes = object_sizes
         self.num_classes = num_classes
         self.center_sampling_radius = center_sampling_radius
         self.overlap_criterion = overlap_criterion
+        self.centerness_target_power = centerness_target_power
     
     def assign(
         self,
@@ -140,7 +142,10 @@ class FCOSTargetAssigner:
                          torch.max(reg_targets_per_gt[:, :, 0], reg_targets_per_gt[:, :, 2]).clamp(min=1e-7)
                 tb_mat = torch.min(reg_targets_per_gt[:, :, 1], reg_targets_per_gt[:, :, 3]) / \
                          torch.max(reg_targets_per_gt[:, :, 1], reg_targets_per_gt[:, :, 3]).clamp(min=1e-7)
-                ctr_matrix = torch.sqrt(lr_mat * tb_mat)
+                if self.centerness_target_power == 0.5:
+                    ctr_matrix = torch.sqrt(lr_mat * tb_mat)
+                else:
+                    ctr_matrix = (lr_mat * tb_mat).clamp(min=1e-7) ** self.centerness_target_power
                 ctr_matrix = ctr_matrix.clone()
                 ctr_matrix[~valid_mask] = -1.0
                 max_ctr, best_gt_idx = ctr_matrix.max(dim=1)
@@ -173,13 +178,16 @@ class FCOSTargetAssigner:
                 if self.overlap_criterion == 'centerness':
                     ctr_target[pos_mask] = max_ctr[pos_mask]
                 else:
-                    # Centerness: sqrt(min(l,r)/max(l,r) * min(t,b)/max(t,b))
+                    # Centerness: (min(l,r)/max(l,r) * min(t,b)/max(t,b))^power
                     assigned_reg = reg_target[pos_mask]
                     lr = torch.min(assigned_reg[:, 0], assigned_reg[:, 2]) / \
                          torch.max(assigned_reg[:, 0], assigned_reg[:, 2]).clamp(min=1e-7)
                     tb = torch.min(assigned_reg[:, 1], assigned_reg[:, 3]) / \
                          torch.max(assigned_reg[:, 1], assigned_reg[:, 3]).clamp(min=1e-7)
-                    ctr_target[pos_mask] = torch.sqrt(lr * tb)
+                    if self.centerness_target_power == 0.5:
+                        ctr_target[pos_mask] = torch.sqrt(lr * tb)
+                    else:
+                        ctr_target[pos_mask] = (lr * tb).clamp(min=1e-7) ** self.centerness_target_power
             
             all_cls_targets.append(cls_target)
             all_reg_targets.append(reg_target)
@@ -430,6 +438,7 @@ class Trainer:
                 num_classes=ModelConfig().num_classes,
                 center_sampling_radius=getattr(self.config, 'center_sampling_radius', 0.0),
                 overlap_criterion=getattr(self.config, 'overlap_criterion', 'area'),
+                centerness_target_power=getattr(self.config, 'centerness_target_power', 0.5),
             )
         
         # Model EMA
