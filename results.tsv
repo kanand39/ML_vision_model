@@ -171,3 +171,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 169	4b18658	0.717512	0.542231	4.58	DISCARD	Exp 169: 10-Minute Deep Convergence Harvest with Calibrated Post-Processing on 0.7442 Base
 170	79f1ba6	0.739178	0.733046	5.03	DISCARD	Exp 170: Calibrated Precision Fine-Anneal (th=0.04, cp=0.30, lr=2.2e-5) on 0.7442 Base
 171	425a277	0.740365	0.543412	4.36	DISCARD	Exp 171: Scale-Gated Cross-Task Highway (P4-P7) with QALM & Centerness Overlap on 0.7442 Base
+172	953fb3a	0.738379	0.568031	4.45	DISCARD	Exp 172: 600s Deep Anneal + Scale-Gated Highway + Calibrated cp=0.28 on 0.7442 Base
