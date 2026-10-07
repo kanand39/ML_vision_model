@@ -655,6 +655,81 @@ class Trainer:
         
         return run_metrics
     
+    @torch.no_grad()
+    def compute_val_loss(self, val_dataloader, max_batches: int = 50) -> float:
+        """
+        Compute true validation loss in evaluation mode across val_dataloader.
+        """
+        eval_model = self.get_eval_model()
+        eval_model.eval()
+        val_losses = []
+        
+        feature_sizes = None
+        all_points = None
+        
+        for idx, (images, targets) in enumerate(val_dataloader):
+            if max_batches and idx >= max_batches:
+                break
+            images = images.to(self.device)
+            predictions = eval_model(images)
+            
+            if feature_sizes is None:
+                feature_sizes = [(p.shape[2], p.shape[3]) for p in predictions['cls_logits']]
+                all_points = torch.cat(
+                    generate_points(feature_sizes, eval_model.strides, self.device),
+                    dim=0
+                )
+            
+            total_batch_loss = 0.0
+            for img_idx in range(images.shape[0]):
+                gt_boxes = targets[img_idx]['boxes'].to(self.device)
+                gt_labels = targets[img_idx]['labels'].to(self.device)
+                
+                cls_targets, reg_targets, ctr_targets = self.target_assigner(
+                    all_points, gt_boxes, gt_labels
+                )
+                
+                cls_logits = torch.cat([
+                    p[img_idx].permute(1, 2, 0).reshape(-1, p.shape[1])
+                    for p in predictions['cls_logits']
+                ], dim=0)
+                
+                bbox_pred = torch.cat([
+                    p[img_idx].permute(1, 2, 0).reshape(-1, 4)
+                    for p in predictions['bbox_pred']
+                ], dim=0)
+                
+                centerness = torch.cat([
+                    p[img_idx].permute(1, 2, 0).reshape(-1, 1)
+                    for p in predictions['centerness']
+                ], dim=0)
+                
+                pos_mask = cls_targets > 0
+                if pos_mask.sum() > 0:
+                    pred_boxes = torch.zeros_like(bbox_pred)
+                    pred_boxes[:, 0] = all_points[:, 0] - bbox_pred[:, 0]
+                    pred_boxes[:, 1] = all_points[:, 1] - bbox_pred[:, 1]
+                    pred_boxes[:, 2] = all_points[:, 0] + bbox_pred[:, 2]
+                    pred_boxes[:, 3] = all_points[:, 1] + bbox_pred[:, 3]
+                    
+                    target_boxes = torch.zeros_like(reg_targets)
+                    target_boxes[:, 0] = all_points[:, 0] - reg_targets[:, 0]
+                    target_boxes[:, 1] = all_points[:, 1] - reg_targets[:, 1]
+                    target_boxes[:, 2] = all_points[:, 0] + reg_targets[:, 2]
+                    target_boxes[:, 3] = all_points[:, 1] + reg_targets[:, 3]
+                else:
+                    pred_boxes = bbox_pred
+                    target_boxes = reg_targets
+                
+                loss_dict = self.criterion(
+                    cls_logits, pred_boxes, centerness,
+                    cls_targets, target_boxes, ctr_targets,
+                )
+                total_batch_loss += loss_dict['total'].item() / images.shape[0]
+            val_losses.append(total_batch_loss)
+            
+        return float(sum(val_losses) / max(len(val_losses), 1))
+    
     def save_checkpoint(self, path: str = None, metrics: dict = None):
         """Save training checkpoint."""
         if path is None:

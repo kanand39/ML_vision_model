@@ -115,6 +115,9 @@ def run_experiment(
     batch_size: int = None,
     model_config_kwargs: dict = None,
     train_config_kwargs: dict = None,
+    train_split: str = "2007_train",
+    eval_set: str = "val",
+    voc0712: bool = False,
     auto_commit: bool = True,
 ) -> dict:
     """
@@ -248,18 +251,22 @@ def run_experiment(
     model = model.to(device)
     
     # DataLoaders
-    print("Preparing DataLoaders (VOC2007)...")
+    actual_split = "0712_trainval" if voc0712 else train_split
+    print(f"Preparing DataLoaders (Train: {actual_split}, Eval: {eval_set})...")
     train_loader = create_train_dataloader(
         image_size=train_cfg.image_size,
         batch_size=train_cfg.batch_size,
         num_workers=2,
         use_mosaic=use_mosaic,
         mosaic_prob=mosaic_prob,
+        dataset_split=actual_split,
     )
     val_loader = create_val_dataloader(
         image_size=train_cfg.image_size,
         batch_size=train_cfg.batch_size,
         num_workers=2,
+        image_set=eval_set,
+        keep_difficult=True,
     )
     
     # Train
@@ -269,14 +276,25 @@ def run_experiment(
     train_time = time.time() - train_start
     
     # Evaluate
-    print("\nEvaluating validation mAP...")
+    print(f"\nEvaluating mAP on {eval_set} split (VOC protocol with difficult handling)...")
     eval_model = trainer.get_eval_model() if hasattr(trainer, 'get_eval_model') else model
-    evaluator = Evaluator(num_classes=20, iou_threshold=0.5, score_threshold=score_threshold, nms_threshold=nms_threshold, centerness_power=centerness_power, device=device)
+    evaluator = Evaluator(
+        num_classes=20,
+        iou_threshold=0.5,
+        score_threshold=score_threshold,
+        nms_threshold=nms_threshold,
+        centerness_power=centerness_power,
+        device=device,
+        use_07_metric=True,
+    )
     eval_metrics = evaluator.evaluate(eval_model, val_loader, max_batches=eval_batches)
     
     mAP = eval_metrics.get('mAP', 0.0)
     fps = eval_metrics.get('fps', 0.0)
-    final_loss = train_metrics.get('final_loss', 0.0)
+    
+    print("Computing true validation loss in eval mode...")
+    val_loss = trainer.compute_val_loss(val_loader, max_batches=eval_batches)
+    final_loss = val_loss
     
     # Compare with running best (for 5-min runs, compare against 5-min frontier)
     prev_best_mAP = get_best_map(standard_runs_only=(time_limit < 1000))
@@ -462,6 +480,9 @@ if __name__ == '__main__':
     parser.add_argument("--overlap-criterion", type=str, default="area", choices=["area", "centerness"], help="Target assignment overlap contention resolution ('area' or 'centerness')")
     parser.add_argument("--close-mosaic", action="store_true", help="Zero out mosaic_prob in final 15%% of training budget")
     parser.add_argument("--ctr-target-power", type=float, default=0.5, help="Exponent for target centerness computation (default: 0.5 = sqrt)")
+    parser.add_argument("--eval-set", type=str, default="val", choices=["val", "test"], help="Dataset split for evaluation ('val' or 'test')")
+    parser.add_argument("--train-split", type=str, default="2007_train", choices=["2007_train", "2007_trainval", "0712_trainval"], help="Training data split ('2007_train', '2007_trainval', '0712_trainval')")
+    parser.add_argument("--voc0712", action="store_true", help="Shortcut to train on standard VOC07+12 combined trainval set (16,551 images)")
     args = parser.parse_args()
     
     train_kwargs = {}
@@ -609,5 +630,8 @@ if __name__ == '__main__':
         batch_size=args.batch_size,
         model_config_kwargs=model_kwargs if model_kwargs else None,
         train_config_kwargs=train_kwargs if train_kwargs else None,
+        train_split=args.train_split,
+        eval_set=args.eval_set,
+        voc0712=args.voc0712,
     )
 

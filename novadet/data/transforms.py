@@ -64,13 +64,15 @@ class DetectionTransform:
         image = TF.to_tensor(image)
         image = TF.normalize(image, IMAGENET_MEAN, IMAGENET_STD)
         
-        target = {
+        out_target = {
             'boxes': boxes,
             'labels': labels,
             'image_id': target.get('image_id', 0),
         }
+        if 'difficult' in target:
+            out_target['difficult'] = target['difficult']
         
-        return image, target
+        return image, out_target
     
     def _val_transform(self, image: Image.Image, target: dict) -> tuple:
         """Validation: resize + normalize only."""
@@ -84,13 +86,15 @@ class DetectionTransform:
         image = TF.to_tensor(image)
         image = TF.normalize(image, IMAGENET_MEAN, IMAGENET_STD)
         
-        target = {
+        out_target = {
             'boxes': boxes,
             'labels': labels,
             'image_id': target.get('image_id', 0),
         }
+        if 'difficult' in target:
+            out_target['difficult'] = target['difficult']
         
-        return image, target
+        return image, out_target
     
     @staticmethod
     def _resize(image: Image.Image, boxes: torch.Tensor, target_size: int):

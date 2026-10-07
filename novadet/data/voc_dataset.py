@@ -43,10 +43,13 @@ class VOCDataset(Dataset):
         image_set: str = "train",
         transform=None,
         download: bool = True,
+        keep_difficult: bool = False,
     ):
         self.root = root or str(DATA_DIR)
         self.transform = transform
         self.image_set = image_set
+        self.year = year
+        self.keep_difficult = keep_difficult
         
         # Download and load VOC
         self.voc = VOCDetection(
@@ -68,6 +71,7 @@ class VOCDataset(Dataset):
             target: dict with:
                 'boxes': (N, 4) float tensor [x1, y1, x2, y2]
                 'labels': (N,) long tensor (1-indexed class labels)
+                'difficult': (N,) uint8 tensor (optional, if keep_difficult=True)
                 'image_id': int
         """
         image, annotation = self.voc[idx]
@@ -86,7 +90,7 @@ class VOCDataset(Dataset):
         """
         Parse VOC XML annotation dict into detection targets.
         
-        Returns dict with 'boxes' and 'labels' tensors.
+        Returns dict with 'boxes', 'labels', and optional 'difficult' tensors.
         """
         objects = annotation.get('annotation', {}).get('object', [])
         
@@ -96,10 +100,11 @@ class VOCDataset(Dataset):
         
         boxes = []
         labels = []
+        difficult = []
         
         for obj in objects:
-            # Skip difficult objects during training
-            if int(obj.get('difficult', 0)) == 1:
+            is_diff = int(obj.get('difficult', 0))
+            if is_diff == 1 and not self.keep_difficult:
                 continue
             
             name = obj['name']
@@ -116,15 +121,21 @@ class VOCDataset(Dataset):
             if x2 > x1 and y2 > y1:
                 boxes.append([x1, y1, x2, y2])
                 labels.append(self.CLASS_TO_IDX[name])
+                difficult.append(is_diff)
         
         if len(boxes) == 0:
             boxes = torch.zeros((0, 4), dtype=torch.float32)
             labels = torch.zeros((0,), dtype=torch.long)
+            difficult = torch.zeros((0,), dtype=torch.uint8)
         else:
             boxes = torch.tensor(boxes, dtype=torch.float32)
             labels = torch.tensor(labels, dtype=torch.long)
+            difficult = torch.tensor(difficult, dtype=torch.uint8)
         
-        return {'boxes': boxes, 'labels': labels}
+        target = {'boxes': boxes, 'labels': labels}
+        if self.keep_difficult:
+            target['difficult'] = difficult
+        return target
     
     def get_raw(self, idx: int) -> tuple[Image.Image, dict]:
         """Get raw un-transformed PIL image and targets."""

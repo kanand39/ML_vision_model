@@ -43,16 +43,24 @@ def compute_iou(boxes1: torch.Tensor, boxes2: torch.Tensor) -> torch.Tensor:
     return inter_area / (union_area + 1e-7)
 
 
-def compute_ap(recall: np.ndarray, precision: np.ndarray) -> float:
+def compute_ap_11point(recall: np.ndarray, precision: np.ndarray) -> float:
     """
-    Compute Average Precision using 11-point interpolation (VOC2007 style).
-    
-    Args:
-        recall: Recall values (sorted ascending)
-        precision: Precision values
-    
-    Returns:
-        Average Precision value
+    Compute Average Precision using 11-point interpolation (official PASCAL VOC 2007 metric).
+    Evaluates maximum precision at recall levels [0.0, 0.1, 0.2, ..., 1.0].
+    """
+    ap = 0.0
+    for t in np.arange(0.0, 1.1, 0.1):
+        if np.sum(recall >= t) == 0:
+            p = 0.0
+        else:
+            p = np.max(precision[recall >= t])
+        ap += p / 11.0
+    return float(ap)
+
+
+def compute_ap_continuous(recall: np.ndarray, precision: np.ndarray) -> float:
+    """
+    Compute Average Precision using continuous/all-point interpolation (VOC2010+ / COCO style).
     """
     # Add sentinel values
     mrec = np.concatenate(([0.0], recall, [1.0]))
@@ -71,6 +79,21 @@ def compute_ap(recall: np.ndarray, precision: np.ndarray) -> float:
     return float(ap)
 
 
+def compute_ap(recall: np.ndarray, precision: np.ndarray, use_07_metric: bool = True) -> float:
+    """
+    Compute Average Precision.
+    
+    Args:
+        recall: Recall values (sorted ascending)
+        precision: Precision values
+        use_07_metric: If True, uses official 11-point interpolation (VOC2007);
+                       if False, uses continuous all-point interpolation (VOC2010+).
+    """
+    if use_07_metric:
+        return compute_ap_11point(recall, precision)
+    return compute_ap_continuous(recall, precision)
+
+
 class Evaluator:
     """
     VOC-style mAP evaluator for object detection.
@@ -79,6 +102,7 @@ class Evaluator:
         num_classes: Number of object classes (default: 20)
         iou_threshold: IoU threshold for matching (default: 0.5)
         device: Evaluation device
+        use_07_metric: Whether to use official VOC2007 11-point interpolation (default: True)
     """
     
     def __init__(
@@ -89,37 +113,50 @@ class Evaluator:
         nms_threshold: float = 0.5,
         device: str = None,
         centerness_power: float = 0.25,
+        use_07_metric: bool = True,
     ):
         self.num_classes = num_classes
         self.iou_threshold = iou_threshold
         self.score_threshold = score_threshold
         self.nms_threshold = nms_threshold
-        self.device = device or get_device()
+        self.device = torch.device(device or get_device())
         self.class_names = VOC_CLASSES
         self.centerness_power = centerness_power
+        self.use_07_metric = use_07_metric
     
     @torch.no_grad()
     def evaluate(self, model, dataloader, max_batches: int = None) -> dict:
         """
-        Run full evaluation on a dataset.
+        Run full evaluation on a dataset conforming to the PASCAL VOC protocol.
         
         Args:
             model: NovaDet model
-            dataloader: Validation DataLoader
+            dataloader: Validation/Test DataLoader
             max_batches: Limit evaluation for quick checks
         
         Returns:
-            Dict with mAP, per-class AP, FPS, etc.
+            Dict with mAP, mAP_11point, mAP_continuous, per-class AP, FPS, etc.
         """
         model.eval()
         model.to(self.device)
         
+        # Warm up device
+        warmup_x = torch.zeros((1, 3, 512, 512), device=self.device)
+        try:
+            _ = model(warmup_x)
+            if self.device.type == 'mps':
+                torch.mps.synchronize()
+            elif self.device.type == 'cuda':
+                torch.cuda.synchronize()
+        except Exception:
+            pass
+        
         # Collect all predictions and ground truths
-        all_predictions = defaultdict(list)  # class_id → [(score, is_tp, is_fp)]
-        all_num_gt = defaultdict(int)  # class_id → count
+        all_predictions = defaultdict(list)  # class_id → [(score, is_tp)]
+        all_num_gt = defaultdict(int)         # class_id → count (excluding difficult)
         
         total_images = 0
-        total_time = 0
+        total_time = 0.0
         
         for batch_idx, (images, targets) in enumerate(tqdm(dataloader, desc="Evaluating")):
             if max_batches and batch_idx >= max_batches:
@@ -128,8 +165,13 @@ class Evaluator:
             images = images.to(self.device)
             image_sizes = [(images.shape[2], images.shape[3])] * images.shape[0]
             
-            # Inference timing
-            start = time.time()
+            # Synchronized inference timing
+            if self.device.type == 'mps':
+                torch.mps.synchronize()
+            elif self.device.type == 'cuda':
+                torch.cuda.synchronize()
+            start = time.perf_counter()
+            
             detections = model.predict(
                 images,
                 image_sizes=image_sizes,
@@ -137,7 +179,12 @@ class Evaluator:
                 nms_threshold=self.nms_threshold,
                 centerness_power=self.centerness_power,
             )
-            total_time += time.time() - start
+            
+            if self.device.type == 'mps':
+                torch.mps.synchronize()
+            elif self.device.type == 'cuda':
+                torch.cuda.synchronize()
+            total_time += time.perf_counter() - start
             total_images += images.shape[0]
             
             # Match predictions to ground truth
@@ -145,10 +192,18 @@ class Evaluator:
                 det = detections[img_idx]
                 gt_boxes = targets[img_idx]['boxes'].to(self.device)
                 gt_labels = targets[img_idx]['labels'].to(self.device)
+                gt_diff = targets[img_idx].get('difficult', None)
+                if gt_diff is not None:
+                    gt_diff = gt_diff.to(self.device)
+                    is_difficult = (gt_diff == 1)
+                else:
+                    is_difficult = torch.zeros(gt_boxes.shape[0], dtype=torch.bool, device=self.device)
                 
-                # Count GT per class
-                for label in gt_labels:
-                    all_num_gt[label.item()] += 1
+                # Count non-difficult GT per class
+                for cls_idx in range(1, self.num_classes + 1):
+                    class_mask = (gt_labels == cls_idx)
+                    num_valid_gt = (class_mask & (~is_difficult)).sum().item()
+                    all_num_gt[cls_idx] += num_valid_gt
                 
                 if det['boxes'].shape[0] == 0:
                     continue
@@ -168,7 +223,7 @@ class Evaluator:
                     d_box = det_boxes[d_idx].unsqueeze(0)
                     
                     # Find matching GT of same class
-                    class_mask = gt_labels == d_label
+                    class_mask = (gt_labels == d_label)
                     
                     if class_mask.sum() == 0:
                         all_predictions[d_label].append((d_score, False))
@@ -184,29 +239,38 @@ class Evaluator:
                         best_gt_local = ious.argmax()
                         best_gt_global = class_gt_indices[best_gt_local]
                         
-                        if not gt_matched[best_gt_global]:
-                            gt_matched[best_gt_global] = True
-                            all_predictions[d_label].append((d_score, True))
+                        # Official VOC protocol for difficult boxes:
+                        # Detections matching difficult boxes are ignored (neither TP nor FP).
+                        if is_difficult[best_gt_global]:
+                            if not gt_matched[best_gt_global]:
+                                gt_matched[best_gt_global] = True
+                                # Ignored detection - do not count as TP or FP
+                            else:
+                                # Duplicate match to already matched difficult box counts as FP
+                                all_predictions[d_label].append((d_score, False))
                         else:
-                            all_predictions[d_label].append((d_score, False))
+                            if not gt_matched[best_gt_global]:
+                                gt_matched[best_gt_global] = True
+                                all_predictions[d_label].append((d_score, True))
+                            else:
+                                # Duplicate match counts as FP
+                                all_predictions[d_label].append((d_score, False))
                     else:
                         all_predictions[d_label].append((d_score, False))
         
-        # Compute per-class AP
-        per_class_ap = {}
+        # Compute per-class AP (both 11-point and continuous)
+        per_class_ap_11p = {}
+        per_class_ap_cont = {}
         for cls_idx in range(1, self.num_classes + 1):
             preds = all_predictions.get(cls_idx, [])
             num_gt = all_num_gt.get(cls_idx, 0)
             
-            if num_gt == 0:
-                per_class_ap[cls_idx] = 0.0
+            if num_gt == 0 or len(preds) == 0:
+                per_class_ap_11p[cls_idx] = 0.0
+                per_class_ap_cont[cls_idx] = 0.0
                 continue
             
-            if len(preds) == 0:
-                per_class_ap[cls_idx] = 0.0
-                continue
-            
-            # Sort by score
+            # Sort by score descending
             preds.sort(key=lambda x: x[0], reverse=True)
             
             tp = np.array([int(p[1]) for p in preds])
@@ -218,27 +282,33 @@ class Evaluator:
             recall = tp_cumsum / num_gt
             precision = tp_cumsum / (tp_cumsum + fp_cumsum)
             
-            per_class_ap[cls_idx] = compute_ap(recall, precision)
+            per_class_ap_11p[cls_idx] = compute_ap_11point(recall, precision)
+            per_class_ap_cont[cls_idx] = compute_ap_continuous(recall, precision)
         
-        # Compute mAP
-        ap_values = list(per_class_ap.values())
-        mAP = np.mean(ap_values) if ap_values else 0.0
+        # Compute mAPs
+        mAP_11p = float(np.mean(list(per_class_ap_11p.values())))
+        mAP_cont = float(np.mean(list(per_class_ap_cont.values())))
+        headline_mAP = mAP_11p if self.use_07_metric else mAP_cont
         
         # FPS
         fps = total_images / max(total_time, 1e-7)
         
-        # Per-class results
+        # Per-class results summary
         class_results = {}
-        for cls_idx, ap in per_class_ap.items():
+        for cls_idx in range(1, self.num_classes + 1):
             cls_name = self.class_names[cls_idx - 1] if cls_idx <= len(self.class_names) else f"class_{cls_idx}"
             class_results[cls_name] = {
-                'AP': ap,
+                'AP': per_class_ap_11p[cls_idx],
+                'AP_11p': per_class_ap_11p[cls_idx],
+                'AP_cont': per_class_ap_cont[cls_idx],
                 'num_gt': all_num_gt.get(cls_idx, 0),
                 'num_det': len(all_predictions.get(cls_idx, [])),
             }
         
         results = {
-            'mAP': float(mAP),
+            'mAP': headline_mAP,
+            'mAP_11point': mAP_11p,
+            'mAP_continuous': mAP_cont,
             'per_class': class_results,
             'fps': float(fps),
             'total_images': total_images,
@@ -246,12 +316,14 @@ class Evaluator:
         }
         
         # Print summary
-        print(f"\n{'='*60}")
-        print(f"Evaluation Results | mAP@{self.iou_threshold}: {mAP:.4f} | FPS: {fps:.1f}")
-        print(f"{'='*60}")
+        metric_name = "VOC2007 11-point" if self.use_07_metric else "Continuous"
+        print(f"\n{'='*65}")
+        print(f"Evaluation Results | mAP@{self.iou_threshold} ({metric_name}): {headline_mAP:.4f} | FPS: {fps:.1f}")
+        print(f"  [Metric Breakdown] 11-point: {mAP_11p:.4f} | Continuous Area: {mAP_cont:.4f}")
+        print(f"{'='*65}")
         for cls_name, info in sorted(class_results.items()):
-            print(f"  {cls_name:15s} | AP: {info['AP']:.4f} | GT: {info['num_gt']:4d} | Det: {info['num_det']:4d}")
-        print(f"{'='*60}")
+            print(f"  {cls_name:15s} | 11p: {info['AP_11p']:.4f} | Cont: {info['AP_cont']:.4f} | GT: {info['num_gt']:4d} | Det: {info['num_det']:4d}")
+        print(f"{'='*65}")
         
         return results
     

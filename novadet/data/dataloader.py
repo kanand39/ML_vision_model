@@ -6,7 +6,7 @@ with custom collate function for variable-size targets.
 """
 
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, ConcatDataset
 
 from .voc_dataset import VOCDataset, MosaicDataset
 from .transforms import get_train_transform, get_val_transform
@@ -44,6 +44,7 @@ def create_train_dataloader(
     data_dir: str = None,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
+    dataset_split: str = "2007_train",
 ) -> DataLoader:
     """
     Create training DataLoader.
@@ -55,6 +56,7 @@ def create_train_dataloader(
         data_dir: Override data directory
         use_mosaic: Whether to use YOLO-style 4-image Mosaic augmentation
         mosaic_prob: Probability of applying Mosaic (default: 0.5)
+        dataset_split: '2007_train', '2007_trainval', or '0712_trainval' (standard benchmark)
     """
     transform = get_train_transform(image_size)
     
@@ -62,11 +64,14 @@ def create_train_dataloader(
     if data_dir:
         kwargs['root'] = data_dir
     
-    dataset = VOCDataset(
-        image_set='train',
-        download=True,
-        **kwargs,
-    )
+    if dataset_split == "0712_trainval":
+        ds07 = VOCDataset(year='2007', image_set='trainval', download=True, **kwargs)
+        ds12 = VOCDataset(year='2012', image_set='trainval', download=True, **kwargs)
+        dataset = ConcatDataset([ds07, ds12])
+    elif dataset_split == "2007_trainval":
+        dataset = VOCDataset(year='2007', image_set='trainval', download=True, **kwargs)
+    else:
+        dataset = VOCDataset(year='2007', image_set='train', download=True, **kwargs)
     
     if use_mosaic:
         dataset = MosaicDataset(
@@ -92,6 +97,9 @@ def create_val_dataloader(
     batch_size: int = 8,
     num_workers: int = 2,
     data_dir: str = None,
+    year: str = "2007",
+    image_set: str = "val",
+    keep_difficult: bool = True,
 ) -> DataLoader:
     """
     Create validation DataLoader.
@@ -101,6 +109,9 @@ def create_val_dataloader(
         batch_size: Batch size (can be larger since no augmentation)
         num_workers: Number of data loading workers
         data_dir: Override data directory
+        year: VOC year ('2007' or '2012')
+        image_set: 'val' or 'test'
+        keep_difficult: Whether to keep difficult annotations for standard evaluation
     """
     transform = get_val_transform(image_size)
     
@@ -109,8 +120,10 @@ def create_val_dataloader(
         kwargs['root'] = data_dir
     
     dataset = VOCDataset(
-        image_set='val',
+        year=year,
+        image_set=image_set,
         download=True,
+        keep_difficult=keep_difficult,
         **kwargs,
     )
     
@@ -124,3 +137,25 @@ def create_val_dataloader(
         pin_memory=False,
         persistent_workers=num_workers > 0,
     )
+
+
+def create_test_dataloader(
+    image_size: int = 512,
+    batch_size: int = 8,
+    num_workers: int = 2,
+    data_dir: str = None,
+    keep_difficult: bool = True,
+) -> DataLoader:
+    """
+    Create official VOC2007 test set DataLoader (4,952 images).
+    """
+    return create_val_dataloader(
+        image_size=image_size,
+        batch_size=batch_size,
+        num_workers=num_workers,
+        data_dir=data_dir,
+        year="2007",
+        image_set="test",
+        keep_difficult=keep_difficult,
+    )
+

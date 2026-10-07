@@ -139,16 +139,13 @@ def postprocess_detections(
                 boxes[:, 2].clamp_(min=0, max=img_w)
                 boxes[:, 3].clamp_(min=0, max=img_h)
             
-            # Collect per-class detections
-            for cls_idx in range(num_classes):
-                scores = cls_scores[:, cls_idx]
-                keep = scores > score_threshold
-                if keep.sum() == 0:
-                    continue
-                
-                all_boxes.append(boxes[keep])
-                all_scores.append(scores[keep])
-                all_labels.append(torch.full((keep.sum(),), cls_idx, dtype=torch.long, device=device))
+            # Vectorized candidate selection across all classes (replaces 20-iteration Python loop)
+            keep_mask = cls_scores > score_threshold
+            box_indices, class_indices = torch.nonzero(keep_mask, as_tuple=True)
+            if box_indices.numel() > 0:
+                all_boxes.append(boxes[box_indices])
+                all_scores.append(cls_scores[box_indices, class_indices])
+                all_labels.append(class_indices)
         
         if len(all_boxes) == 0:
             results.append({
