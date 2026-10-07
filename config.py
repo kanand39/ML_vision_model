@@ -99,6 +99,12 @@ class TrainConfig:
     use_atss: bool = False
     atss_topk: int = 9
     
+    # TAL (Task-Aligned Learning / TOOD sample selection)
+    use_tal: bool = False
+    tal_topk: int = 13
+    tal_alpha: float = 1.0
+    tal_beta: float = 6.0
+    
     # Overlap Contention Resolution ('area' or 'centerness')
     overlap_criterion: str = 'area'
     centerness_target_power: float = 0.5  # Exponent for centerness target computation (default 0.5 = sqrt)

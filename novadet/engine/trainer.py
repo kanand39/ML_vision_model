@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from config import TrainConfig, ModelConfig, CHECKPOINT_DIR, BENCHMARK_FILE, get_device
 from novadet.model import NovaDet, FPN_STRIDES
 from novadet.losses import CombinedDetectionLoss
-from novadet.postprocess import generate_points
+from novadet.postprocess import generate_points, decode_boxes
 
 
 class ModelEMA:
@@ -328,6 +328,101 @@ class ATSSAssigner:
         return cls_targets, reg_targets, ctr_targets
 
 
+def compute_iou_boxes(b1: torch.Tensor, b2: torch.Tensor) -> torch.Tensor:
+    """Pairwise IoU between two sets of boxes (N, 4) and (M, 4)."""
+    x1 = torch.max(b1[:, 0].unsqueeze(1), b2[:, 0].unsqueeze(0))
+    y1 = torch.max(b1[:, 1].unsqueeze(1), b2[:, 1].unsqueeze(0))
+    x2 = torch.min(b1[:, 2].unsqueeze(1), b2[:, 2].unsqueeze(0))
+    y2 = torch.min(b1[:, 3].unsqueeze(1), b2[:, 3].unsqueeze(0))
+    inter = (x2 - x1).clamp(min=0) * (y2 - y1).clamp(min=0)
+    a1 = (b1[:, 2] - b1[:, 0]) * (b1[:, 3] - b1[:, 1])
+    a2 = (b2[:, 2] - b2[:, 0]) * (b2[:, 3] - b2[:, 1])
+    union = a1.unsqueeze(1) + a2.unsqueeze(0) - inter + 1e-7
+    return inter / union
+
+
+class TaskAlignedAssigner:
+    """
+    Task-Aligned Sample Selection (TOOD / TAL).
+    
+    Computes alignment metric t = s^alpha * IoU^beta between model predictions
+    and ground-truth boxes to dynamically align classification and localization.
+    """
+    def __init__(self, topk: int = 13, alpha: float = 1.0, beta: float = 6.0, num_classes: int = 20):
+        self.topk = topk
+        self.alpha = alpha
+        self.beta = beta
+        self.num_classes = num_classes
+
+    def assign(
+        self,
+        pred_scores: torch.Tensor,
+        pred_boxes: torch.Tensor,
+        all_points: torch.Tensor,
+        gt_boxes: torch.Tensor,
+        gt_labels: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        device = pred_scores.device
+        total_points = pred_scores.shape[0]
+        num_gt = gt_boxes.shape[0]
+
+        target_scores = torch.zeros(total_points, self.num_classes, device=device)
+        target_boxes = torch.zeros(total_points, 4, device=device)
+        pos_mask = torch.zeros(total_points, dtype=torch.bool, device=device)
+
+        if num_gt == 0:
+            return target_scores, target_boxes, pos_mask
+
+        # 1. Spatial mask: point must lie inside GT box
+        l = all_points[:, 0].unsqueeze(1) - gt_boxes[:, 0].unsqueeze(0)
+        t = all_points[:, 1].unsqueeze(1) - gt_boxes[:, 1].unsqueeze(0)
+        r = gt_boxes[:, 2].unsqueeze(0) - all_points[:, 0].unsqueeze(1)
+        b = gt_boxes[:, 3].unsqueeze(0) - all_points[:, 1].unsqueeze(1)
+        is_in_gt = (l > 0) & (t > 0) & (r > 0) & (b > 0)
+
+        # 2. IoU between predicted boxes and GT boxes
+        ious = compute_iou_boxes(pred_boxes, gt_boxes)
+
+        # 3. Predicted classification scores for target GT classes
+        gt_class_idx = gt_labels - 1
+        cls_scores_gt = pred_scores[:, gt_class_idx]
+
+        # 4. Alignment metric: t = s^alpha * IoU^beta
+        alignment_metric = (cls_scores_gt ** self.alpha) * (ious ** self.beta)
+        alignment_metric = alignment_metric * is_in_gt.float()
+
+        # 5. Top-K selection per GT
+        k = min(self.topk, total_points)
+        topk_metric, topk_indices = alignment_metric.topk(k, dim=0, largest=True)
+        is_candidate = torch.zeros_like(is_in_gt)
+        is_candidate.scatter_(0, topk_indices, True)
+        is_candidate = is_candidate & is_in_gt & (ious > 0)
+
+        # 6. Normalize alignment metric per GT
+        max_iou_per_gt = (ious * is_candidate.float()).max(dim=0).values.clamp(min=1e-6)
+        max_metric_per_gt = topk_metric[0].clamp(min=1e-6)
+        metric_scale = max_iou_per_gt / max_metric_per_gt
+        norm_alignment = alignment_metric * metric_scale.unsqueeze(0) * is_candidate.float()
+
+        # 7. Disambiguate points matching multiple GTs (assign to max alignment)
+        best_metric_val, best_gt_idx = norm_alignment.max(dim=1)
+        assigned_mask = best_metric_val > 0
+
+        if assigned_mask.sum() > 0:
+            assigned_points = assigned_mask.nonzero(as_tuple=True)[0]
+            assigned_gt = best_gt_idx[assigned_points]
+            assigned_scores = norm_alignment[assigned_points, assigned_gt]
+
+            target_boxes[assigned_points] = gt_boxes[assigned_gt]
+            pos_mask[assigned_points] = True
+
+            for p_idx, g_idx, score in zip(assigned_points, assigned_gt, assigned_scores):
+                c = gt_class_idx[g_idx]
+                target_scores[p_idx, c] = score.clamp(max=1.0)
+
+        return target_scores, target_boxes, pos_mask
+
+
 class Trainer:
     """
     Time-limited training engine for NovaDet.
@@ -424,8 +519,15 @@ class Trainer:
             eta_min=self.config.cosine_min_lr,
         )
         
-        # Target assigner (FCOS or ATSS)
-        if getattr(self.config, 'use_atss', False):
+        # Target assigner (TAL, ATSS, or FCOS)
+        if getattr(self.config, 'use_tal', False):
+            self.target_assigner = TaskAlignedAssigner(
+                topk=getattr(self.config, 'tal_topk', 13),
+                alpha=getattr(self.config, 'tal_alpha', 1.0),
+                beta=getattr(self.config, 'tal_beta', 6.0),
+                num_classes=ModelConfig().num_classes,
+            )
+        elif getattr(self.config, 'use_atss', False):
             self.target_assigner = ATSSAssigner(
                 strides=FPN_STRIDES,
                 topk=getattr(self.config, 'atss_topk', 9),
@@ -544,11 +646,6 @@ class Trainer:
                     gt_boxes = targets[img_idx]['boxes'].to(self.device)
                     gt_labels = targets[img_idx]['labels'].to(self.device)
                     
-                    # Assign targets
-                    cls_targets, reg_targets, ctr_targets = self.target_assigner.assign(
-                        points_per_level, gt_boxes, gt_labels
-                    )
-                    
                     # Flatten predictions for this image
                     cls_logits = torch.cat([
                         p[img_idx].permute(1, 2, 0).reshape(-1, p.shape[1])
@@ -565,24 +662,24 @@ class Trainer:
                         for p in predictions['centerness']
                     ], dim=0)
                     
-                    # Convert regression targets to box format for GIoU
-                    pos_mask = cls_targets > 0
+                    pred_boxes = decode_boxes(all_points, bbox_pred)
                     
-                    if pos_mask.sum() > 0:
-                        pred_boxes = torch.zeros_like(bbox_pred)
-                        pred_boxes[:, 0] = all_points[:, 0] - bbox_pred[:, 0]
-                        pred_boxes[:, 1] = all_points[:, 1] - bbox_pred[:, 1]
-                        pred_boxes[:, 2] = all_points[:, 0] + bbox_pred[:, 2]
-                        pred_boxes[:, 3] = all_points[:, 1] + bbox_pred[:, 3]
-                        
-                        target_boxes = torch.zeros_like(reg_targets)
-                        target_boxes[:, 0] = all_points[:, 0] - reg_targets[:, 0]
-                        target_boxes[:, 1] = all_points[:, 1] - reg_targets[:, 1]
-                        target_boxes[:, 2] = all_points[:, 0] + reg_targets[:, 2]
-                        target_boxes[:, 3] = all_points[:, 1] + reg_targets[:, 3]
+                    # Assign targets (TAL vs FCOS/ATSS)
+                    if isinstance(self.target_assigner, TaskAlignedAssigner):
+                        target_scores, target_boxes, pos_mask = self.target_assigner.assign(
+                            cls_logits.sigmoid().detach(), pred_boxes.detach(), all_points, gt_boxes, gt_labels
+                        )
+                        cls_targets = target_scores
+                        ctr_targets = None
                     else:
-                        pred_boxes = bbox_pred
-                        target_boxes = reg_targets
+                        cls_targets, reg_targets, ctr_targets = self.target_assigner.assign(
+                            points_per_level, gt_boxes, gt_labels
+                        )
+                        pos_mask = cls_targets > 0
+                        if pos_mask.sum() > 0:
+                            target_boxes = decode_boxes(all_points, reg_targets)
+                        else:
+                            target_boxes = reg_targets
                     
                     # Compute loss
                     loss_dict = self.criterion(
@@ -683,10 +780,7 @@ class Trainer:
                 gt_boxes = targets[img_idx]['boxes'].to(self.device)
                 gt_labels = targets[img_idx]['labels'].to(self.device)
                 
-                cls_targets, reg_targets, ctr_targets = self.target_assigner.assign(
-                    points_per_level, gt_boxes, gt_labels
-                )
-                
+                # Flatten predictions for this image
                 cls_logits = torch.cat([
                     p[img_idx].permute(1, 2, 0).reshape(-1, p.shape[1])
                     for p in predictions['cls_logits']
@@ -702,22 +796,24 @@ class Trainer:
                     for p in predictions['centerness']
                 ], dim=0)
                 
-                pos_mask = cls_targets > 0
-                if pos_mask.sum() > 0:
-                    pred_boxes = torch.zeros_like(bbox_pred)
-                    pred_boxes[:, 0] = all_points[:, 0] - bbox_pred[:, 0]
-                    pred_boxes[:, 1] = all_points[:, 1] - bbox_pred[:, 1]
-                    pred_boxes[:, 2] = all_points[:, 0] + bbox_pred[:, 2]
-                    pred_boxes[:, 3] = all_points[:, 1] + bbox_pred[:, 3]
-                    
-                    target_boxes = torch.zeros_like(reg_targets)
-                    target_boxes[:, 0] = all_points[:, 0] - reg_targets[:, 0]
-                    target_boxes[:, 1] = all_points[:, 1] - reg_targets[:, 1]
-                    target_boxes[:, 2] = all_points[:, 0] + reg_targets[:, 2]
-                    target_boxes[:, 3] = all_points[:, 1] + reg_targets[:, 3]
+                pred_boxes = decode_boxes(all_points, bbox_pred)
+                
+                # Assign targets (TAL vs FCOS/ATSS)
+                if isinstance(self.target_assigner, TaskAlignedAssigner):
+                    target_scores, target_boxes, pos_mask = self.target_assigner.assign(
+                        cls_logits.sigmoid().detach(), pred_boxes.detach(), all_points, gt_boxes, gt_labels
+                    )
+                    cls_targets = target_scores
+                    ctr_targets = None
                 else:
-                    pred_boxes = bbox_pred
-                    target_boxes = reg_targets
+                    cls_targets, reg_targets, ctr_targets = self.target_assigner.assign(
+                        points_per_level, gt_boxes, gt_labels
+                    )
+                    pos_mask = cls_targets > 0
+                    if pos_mask.sum() > 0:
+                        target_boxes = decode_boxes(all_points, reg_targets)
+                    else:
+                        target_boxes = reg_targets
                 
                 loss_dict = self.criterion(
                     cls_logits, pred_boxes, centerness,

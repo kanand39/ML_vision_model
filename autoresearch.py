@@ -547,6 +547,9 @@ if __name__ == '__main__':
     if args.pafpn:
         model_kwargs['use_pafpn'] = True
     if args.tal:
+        train_kwargs['use_tal'] = True
+        train_kwargs['ctr_weight'] = 0.0
+        train_kwargs['use_quality_focal'] = True
         model_kwargs['use_task_aligned'] = True
     if args.sppf:
         model_kwargs['use_sppf'] = True
@@ -625,7 +628,7 @@ if __name__ == '__main__':
         map_sanity_floor=args.sanity_floor,
         score_threshold=args.score_thresh,
         nms_threshold=args.nms_thresh,
-        centerness_power=args.ctr_power,
+        centerness_power=0.0 if args.tal and args.ctr_power == 0.25 else args.ctr_power,
         lr=args.lr,
         batch_size=args.batch_size,
         model_config_kwargs=model_kwargs if model_kwargs else None,

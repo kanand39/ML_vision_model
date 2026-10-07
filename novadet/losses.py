@@ -445,7 +445,31 @@ class CombinedDetectionLoss(nn.Module):
         Returns:
             Dict with 'total', 'cls', 'reg', 'ctr' losses
         """
-        # Positive samples mask (class > 0 means foreground)
+        # Handle 2D continuous targets (Task-Aligned Learning / Quality Focal Loss)
+        if cls_targets.ndim == 2:
+            pos_weights = cls_targets.max(dim=-1).values
+            pos_mask = pos_weights > 0
+            num_pos = max(pos_weights.sum().item(), 1.0)
+            
+            cls_loss = self.focal_loss(cls_logits, cls_targets) / num_pos
+            
+            if pos_mask.sum() > 0:
+                fg_weights = pos_weights[pos_mask]
+                per_box_loss = self.reg_loss_fn_none(bbox_pred[pos_mask], bbox_targets[pos_mask])
+                reg_loss = (per_box_loss * fg_weights).sum() / fg_weights.sum().clamp(min=1e-4)
+            else:
+                reg_loss = bbox_pred.sum() * 0.0
+                
+            ctr_loss = torch.tensor(0.0, device=cls_logits.device)
+            total_loss = self.cls_weight * cls_loss + self.reg_weight * reg_loss
+            return {
+                'total': total_loss,
+                'cls': cls_loss.detach(),
+                'reg': reg_loss.detach(),
+                'ctr': ctr_loss.detach(),
+            }
+            
+        # Standard 1D integer targets
         pos_mask = cls_targets > 0
         num_pos = max(pos_mask.sum().item(), 1)
         

@@ -57,8 +57,8 @@ def decode_boxes(points: torch.Tensor, distances: torch.Tensor) -> torch.Tensor:
 def postprocess_detections(
     cls_logits_list: list[torch.Tensor],
     bbox_pred_list: list[torch.Tensor],
-    centerness_list: list[torch.Tensor],
-    image_sizes: list[tuple[int, int]],
+    centerness_list: list[torch.Tensor] = None,
+    image_sizes: list[tuple[int, int]] = None,
     strides: list[int] = None,
     score_threshold: float = 0.05,
     nms_threshold: float = 0.5,
@@ -106,7 +106,6 @@ def postprocess_detections(
             # Get predictions for this level
             cls_logits = cls_logits_list[level_idx][batch_idx]  # (C, H, W)
             bbox_pred = bbox_pred_list[level_idx][batch_idx]    # (4, H, W)
-            ctr_pred = centerness_list[level_idx][batch_idx]    # (1, H, W)
             
             h, w = cls_logits.shape[1], cls_logits.shape[2]
             points = points_per_level[level_idx]  # (H*W, 2)
@@ -114,11 +113,13 @@ def postprocess_detections(
             # Reshape: (C, H, W) -> (H*W, C)
             cls_scores = cls_logits.permute(1, 2, 0).reshape(-1, num_classes).sigmoid()
             bbox_pred = bbox_pred.permute(1, 2, 0).reshape(-1, 4)
-            ctr_scores = ctr_pred.permute(1, 2, 0).reshape(-1).sigmoid()
             
-            # Calibrated centerness weighting: prioritize classification confidence while suppressing low-centerness edges
-            cls_power = 1.0 - centerness_power
-            cls_scores = (cls_scores ** cls_power) * (ctr_scores.unsqueeze(1) ** centerness_power)
+            # Calibrated centerness weighting (if centerness is enabled)
+            if centerness_list is not None and centerness_power > 0:
+                ctr_pred = centerness_list[level_idx][batch_idx]
+                ctr_scores = ctr_pred.permute(1, 2, 0).reshape(-1).sigmoid()
+                cls_power = 1.0 - centerness_power
+                cls_scores = (cls_scores ** cls_power) * (ctr_scores.unsqueeze(1) ** centerness_power)
             
             # Pre-NMS top-K per level
             max_scores, _ = cls_scores.max(dim=1)

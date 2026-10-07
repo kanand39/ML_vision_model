@@ -213,7 +213,7 @@ class NovaDet(nn.Module):
         results = postprocess_detections(
             cls_logits_list=predictions['cls_logits'],
             bbox_pred_list=predictions['bbox_pred'],
-            centerness_list=predictions['centerness'],
+            centerness_list=predictions.get('centerness', None),
             image_sizes=image_sizes,
             strides=self.strides,
             score_threshold=score_threshold,
