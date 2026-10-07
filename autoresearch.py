@@ -103,6 +103,8 @@ def run_experiment(
     scale_gated_hierarchical: bool = False,
     use_aniso_scale: bool = False,
     use_res_upsample: bool = False,
+    use_dfl: bool = False,
+    reg_max: int = 16,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
     two_stage: bool = False,
@@ -220,14 +222,22 @@ def run_experiment(
             model_kwargs.setdefault('use_aniso_scale', ckpt_has_aniso_scale or use_aniso_scale)
             ckpt_has_res_up = any('upsample_alphas' in k for k in ckpt['model_state_dict'].keys())
             model_kwargs.setdefault('use_res_upsample', ckpt_has_res_up or use_res_upsample)
+            ckpt_has_dfl = any('dfl_integral' in k for k in ckpt['model_state_dict'].keys())
+            model_kwargs.setdefault('use_dfl', ckpt_has_dfl or use_dfl)
+            model_kwargs.setdefault('reg_max', reg_max)
             
             ckpt_bb = ckpt.get('backbone_type', 'resnet50')
             if requested_bb == ckpt_bb:
                 model = NovaDet(num_classes=20, **model_kwargs)
-                missing, unexpected = model.load_state_dict(ckpt['model_state_dict'], strict=False)
+                model_state = model.state_dict()
+                filtered_ckpt = {
+                    k: v for k, v in ckpt['model_state_dict'].items()
+                    if k in model_state and model_state[k].shape == v.shape
+                }
+                missing, unexpected = model.load_state_dict(filtered_ckpt, strict=False)
                 loaded_from_ckpt = True
                 ckpt_map = ckpt.get('metrics', {}).get('mAP', 'unknown')
-                print(f"✅ Successfully loaded checkpoint (mAP: {ckpt_map}, missing: {len(missing)}, unexpected: {len(unexpected)})")
+                print(f"✅ Successfully loaded checkpoint (mAP: {ckpt_map}, transferred: {len(filtered_ckpt)} layers, missing: {len(missing)})")
             else:
                 print(f"🔄 Switching backbone from {ckpt_bb} to {requested_bb}. Initializing new backbone and transferring neck/head weights...")
                 model = NovaDet(num_classes=20, **model_kwargs)
@@ -238,11 +248,15 @@ def run_experiment(
             model_kwargs.setdefault('use_deformable', use_deformable)
             model_kwargs.setdefault('use_pafpn', use_pafpn)
             model_kwargs.setdefault('use_task_aligned', use_task_aligned)
+            model_kwargs.setdefault('use_dfl', use_dfl)
+            model_kwargs.setdefault('reg_max', reg_max)
             model = NovaDet(num_classes=20, **model_kwargs)
     else:
         model_kwargs.setdefault('use_deformable', use_deformable)
         model_kwargs.setdefault('use_pafpn', use_pafpn)
         model_kwargs.setdefault('use_task_aligned', use_task_aligned)
+        model_kwargs.setdefault('use_dfl', use_dfl)
+        model_kwargs.setdefault('reg_max', reg_max)
         model = NovaDet(num_classes=20, **model_kwargs)
             
     if not loaded_from_ckpt and use_coco_pretrained:
@@ -491,6 +505,7 @@ if __name__ == '__main__':
     parser.add_argument("--eval-set", type=str, default="val", choices=["val", "test"], help="Dataset split for evaluation ('val' or 'test')")
     parser.add_argument("--train-split", type=str, default="2007_train", choices=["2007_train", "2007_trainval", "0712_trainval"], help="Training data split ('2007_train', '2007_trainval', '0712_trainval')")
     parser.add_argument("--voc0712", action="store_true", help="Shortcut to train on standard VOC07+12 combined trainval set (16,551 images)")
+    parser.add_argument("--dfl", action="store_true", help="Use Distribution Focal Loss (DFL) with general distribution regression (Li et al., 2020)")
     parser.add_argument("--baseline-map", type=float, default=None, help="Explicit baseline reference floor for KEEP/DISCARD decision")
     args = parser.parse_args()
     
@@ -600,6 +615,8 @@ if __name__ == '__main__':
         model_kwargs['use_aniso_scale'] = True
     if args.res_upsample:
         model_kwargs['use_res_upsample'] = True
+    if args.dfl:
+        model_kwargs['use_dfl'] = True
         
     run_experiment(
         description=args.desc,
@@ -630,6 +647,7 @@ if __name__ == '__main__':
         scale_gated_hierarchical=args.scale_gated_hierarchical,
         use_aniso_scale=args.aniso_scale,
         use_res_upsample=args.res_upsample,
+        use_dfl=args.dfl,
         use_mosaic=args.mosaic,
         mosaic_prob=args.mosaic_prob,
         two_stage=args.two_stage,

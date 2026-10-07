@@ -9,8 +9,31 @@ Produces per-pixel predictions at each FPN level:
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torchvision.ops import DeformConv2d
 import math
+
+
+class IntegralDFL(nn.Module):
+    """
+    Integral projection module for Distribution Focal Loss (DFL).
+    Converts (B, 4 * reg_max, H, W) logits to (B, 4, H, W) continuous distances.
+    """
+    def __init__(self, reg_max: int = 16):
+        super().__init__()
+        self.reg_max = reg_max
+        self.register_buffer(
+            'project',
+            torch.arange(reg_max, dtype=torch.float32).view(1, 1, reg_max, 1, 1)
+        )
+        
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        b, _, h, w = x.shape
+        x = x.view(b, 4, self.reg_max, h, w)
+        prob = F.softmax(x, dim=2)
+        dist = (prob * self.project).sum(dim=2)
+        return dist
+
 
 
 class DeformableConvBlock(nn.Module):
@@ -256,6 +279,8 @@ class FCOSHead(nn.Module):
         use_hierarchical_dense: bool = False,
         scale_gated_hierarchical: bool = False,
         use_aniso_scale: bool = False,
+        use_dfl: bool = False,
+        reg_max: int = 16,
     ):
         super().__init__()
         self.strides = strides
@@ -273,6 +298,8 @@ class FCOSHead(nn.Module):
         self.use_hierarchical_dense = use_hierarchical_dense
         self.scale_gated_hierarchical = scale_gated_hierarchical
         self.use_aniso_scale = use_aniso_scale
+        self.use_dfl = use_dfl
+        self.reg_max = reg_max
         
         self.num_classes = num_classes
         self.num_levels = num_levels
@@ -319,7 +346,11 @@ class FCOSHead(nn.Module):
         
         # Prediction heads
         self.cls_logits = nn.Conv2d(in_channels, num_classes, kernel_size=3, padding=1)
-        self.bbox_pred = nn.Conv2d(in_channels, 4, kernel_size=3, padding=1)
+        if use_dfl:
+            self.bbox_pred = nn.Conv2d(in_channels, 4 * reg_max, kernel_size=3, padding=1)
+            self.dfl_integral = IntegralDFL(reg_max=reg_max)
+        else:
+            self.bbox_pred = nn.Conv2d(in_channels, 4, kernel_size=3, padding=1)
         self.centerness = nn.Conv2d(in_channels, 1, kernel_size=3, padding=1)
         
         # Dual-Tower geometric centerness fusion adapter
@@ -385,8 +416,13 @@ class FCOSHead(nn.Module):
         nn.init.normal_(self.cls_logits.weight, std=0.01)
         
         # Regression and centerness
-        nn.init.normal_(self.bbox_pred.weight, std=0.01)
-        nn.init.zeros_(self.bbox_pred.bias)
+        if self.use_dfl:
+            nn.init.normal_(self.bbox_pred.weight, std=0.01)
+            init_bias = -((torch.arange(self.reg_max, dtype=torch.float32) - 3.0) ** 2) / 4.0
+            self.bbox_pred.bias.data = init_bias.repeat(4)
+        else:
+            nn.init.normal_(self.bbox_pred.weight, std=0.01)
+            nn.init.zeros_(self.bbox_pred.bias)
         nn.init.normal_(self.centerness.weight, std=0.01)
         nn.init.zeros_(self.centerness.bias)
     
@@ -402,9 +438,11 @@ class FCOSHead(nn.Module):
                 'cls_logits': List of (B, num_classes, Hi, Wi) per level
                 'bbox_pred':  List of (B, 4, Hi, Wi) per level
                 'centerness': List of (B, 1, Hi, Wi) per level
+                'bbox_dist':  List of (B, 4*reg_max, Hi, Wi) per level (if use_dfl)
         """
         cls_logits = []
         bbox_preds = []
+        bbox_dist_preds = []
         centerness_preds = []
         
         for level_idx, feature in enumerate(features):
@@ -455,9 +493,15 @@ class FCOSHead(nn.Module):
                     cls_feat, reg_feat = self.cross_task_highway(cls_feat, reg_feat)
             
             # Box regression with per-level scaling and stride normalization
-            bbox_reg = self.scales[level_idx](self.bbox_pred(reg_feat))
             stride = self.strides[level_idx] if level_idx < len(self.strides) else 8
-            bbox_preds.append(torch.exp(bbox_reg.clamp(-5.0, 5.0)) * stride)
+            if self.use_dfl:
+                dist_logits = self.bbox_pred(reg_feat)
+                continuous_reg = self.dfl_integral(dist_logits)
+                bbox_preds.append(continuous_reg * stride)
+                bbox_dist_preds.append(dist_logits)
+            else:
+                bbox_reg = self.scales[level_idx](self.bbox_pred(reg_feat))
+                bbox_preds.append(torch.exp(bbox_reg.clamp(-5.0, 5.0)) * stride)
             
             if self.use_geom_centerness:
                 ctr_feat = self.ctr_adapter(cls_feat, reg_feat)
@@ -480,11 +524,14 @@ class FCOSHead(nn.Module):
             else:
                 cls_logits.append(cls_out)
         
-        return {
+        result = {
             'cls_logits': cls_logits,
             'bbox_pred': bbox_preds,
             'centerness': centerness_preds,
         }
+        if self.use_dfl:
+            result['bbox_dist'] = bbox_dist_preds
+        return result
 
 
 class ScaleLayer(nn.Module):

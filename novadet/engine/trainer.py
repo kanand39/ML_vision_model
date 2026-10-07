@@ -465,6 +465,7 @@ class Trainer:
             use_quality_focal=getattr(self.config, 'use_quality_focal', False),
             use_ctr_reg_weight=getattr(self.config, 'use_ctr_reg_weight', False),
             class_weights=getattr(self.config, 'class_weights', None),
+            use_dfl=getattr(self.model, 'use_dfl', False),
         )
         
         # Optimizer with consolidated decoupled weight decay
@@ -641,6 +642,10 @@ class Trainer:
                 ]
                 points_per_level = generate_points(feature_sizes, FPN_STRIDES, self.device)
                 all_points = torch.cat(points_per_level, dim=0)
+                all_strides = torch.cat([
+                    torch.full((pts.shape[0],), s, dtype=torch.float32, device=self.device)
+                    for pts, s in zip(points_per_level, FPN_STRIDES)
+                ])
                 
                 for img_idx in range(images.shape[0]):
                     gt_boxes = targets[img_idx]['boxes'].to(self.device)
@@ -656,6 +661,14 @@ class Trainer:
                         p[img_idx].permute(1, 2, 0).reshape(-1, 4)
                         for p in predictions['bbox_pred']
                     ], dim=0)
+                    
+                    if 'bbox_dist' in predictions:
+                        bbox_dist = torch.cat([
+                            p[img_idx].permute(1, 2, 0).reshape(-1, p.shape[1])
+                            for p in predictions['bbox_dist']
+                        ], dim=0)
+                    else:
+                        bbox_dist = None
                     
                     centerness = torch.cat([
                         p[img_idx].permute(1, 2, 0).reshape(-1, 1)
@@ -681,10 +694,21 @@ class Trainer:
                         else:
                             target_boxes = reg_targets
                     
+                    if bbox_dist is not None:
+                        target_dist = torch.stack([
+                            (all_points[:, 0] - target_boxes[:, 0]) / all_strides,
+                            (all_points[:, 1] - target_boxes[:, 1]) / all_strides,
+                            (target_boxes[:, 2] - all_points[:, 0]) / all_strides,
+                            (target_boxes[:, 3] - all_points[:, 1]) / all_strides,
+                        ], dim=1)
+                    else:
+                        target_dist = None
+                    
                     # Compute loss
                     loss_dict = self.criterion(
                         cls_logits, pred_boxes, centerness,
                         cls_targets, target_boxes, ctr_targets,
+                        bbox_dist=bbox_dist, target_dist=target_dist,
                     )
                     
                     total_batch_loss = total_batch_loss + loss_dict['total'] / images.shape[0]
@@ -774,6 +798,10 @@ class Trainer:
                 feature_sizes = [(p.shape[2], p.shape[3]) for p in predictions['cls_logits']]
                 points_per_level = generate_points(feature_sizes, eval_model.strides, self.device)
                 all_points = torch.cat(points_per_level, dim=0)
+                all_strides = torch.cat([
+                    torch.full((pts.shape[0],), s, dtype=torch.float32, device=self.device)
+                    for pts, s in zip(points_per_level, eval_model.strides)
+                ])
             
             total_batch_loss = 0.0
             for img_idx in range(images.shape[0]):
@@ -790,6 +818,14 @@ class Trainer:
                     p[img_idx].permute(1, 2, 0).reshape(-1, 4)
                     for p in predictions['bbox_pred']
                 ], dim=0)
+                
+                if 'bbox_dist' in predictions:
+                    bbox_dist = torch.cat([
+                        p[img_idx].permute(1, 2, 0).reshape(-1, p.shape[1])
+                        for p in predictions['bbox_dist']
+                    ], dim=0)
+                else:
+                    bbox_dist = None
                 
                 centerness = torch.cat([
                     p[img_idx].permute(1, 2, 0).reshape(-1, 1)
@@ -815,9 +851,20 @@ class Trainer:
                     else:
                         target_boxes = reg_targets
                 
+                if bbox_dist is not None:
+                    target_dist = torch.stack([
+                        (all_points[:, 0] - target_boxes[:, 0]) / all_strides,
+                        (all_points[:, 1] - target_boxes[:, 1]) / all_strides,
+                        (target_boxes[:, 2] - all_points[:, 0]) / all_strides,
+                        (target_boxes[:, 3] - all_points[:, 1]) / all_strides,
+                    ], dim=1)
+                else:
+                    target_dist = None
+                
                 loss_dict = self.criterion(
                     cls_logits, pred_boxes, centerness,
                     cls_targets, target_boxes, ctr_targets,
+                    bbox_dist=bbox_dist, target_dist=target_dist,
                 )
                 total_batch_loss += loss_dict['total'].item() / images.shape[0]
             val_losses.append(total_batch_loss)

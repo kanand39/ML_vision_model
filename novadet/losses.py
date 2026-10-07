@@ -367,6 +367,42 @@ class DIoULoss(nn.Module):
         return loss
 
 
+class DFLLoss(nn.Module):
+    """
+    Distribution Focal Loss (DFL) for bounding box boundary uncertainty modeling.
+    Proposed in Generalized Focal Loss (Li et al., NeurIPS 2020).
+    """
+    def __init__(self, reg_max: int = 16):
+        super().__init__()
+        self.reg_max = reg_max
+        
+    def forward(self, pred_logits: torch.Tensor, target_dist: torch.Tensor, weights: torch.Tensor = None) -> torch.Tensor:
+        """
+        Args:
+            pred_logits: (N, 4, reg_max) or (N, 4*reg_max) raw distribution logits
+            target_dist: (N, 4) target continuous distance in grid units
+            weights: (N,) optional alignment / foreground weights
+        """
+        if pred_logits.ndim == 2:
+            pred_logits = pred_logits.view(-1, 4, self.reg_max)
+            
+        target = target_dist.clamp(0, self.reg_max - 1.01)
+        target_left = target.long()
+        target_right = target_left + 1
+        
+        weight_left = target_right.float() - target
+        weight_right = target - target_left.float()
+        
+        log_prob = F.log_softmax(pred_logits, dim=-1)
+        loss_left = -log_prob.gather(-1, target_left.unsqueeze(-1)).squeeze(-1) * weight_left
+        loss_right = -log_prob.gather(-1, target_right.unsqueeze(-1)).squeeze(-1) * weight_right
+        
+        dfl_loss = (loss_left + loss_right).sum(dim=-1)
+        if weights is not None:
+            return (dfl_loss * weights).sum() / weights.sum().clamp(min=1e-4)
+        return dfl_loss.mean()
+
+
 class CombinedDetectionLoss(nn.Module):
     """
     Combined loss for object detection: classification + regression + centerness.
@@ -381,6 +417,9 @@ class CombinedDetectionLoss(nn.Module):
         focal_alpha: Focal loss alpha (default: 0.25)
         focal_gamma: Focal loss gamma (default: 2.0)
         reg_loss_type: 'ciou', 'diou', or 'giou' (default: 'ciou')
+        use_dfl: Whether to compute Distribution Focal Loss (default: False)
+        dfl_weight: Weight for DFL regression loss (default: 0.5)
+        reg_max: Number of discrete bins per coordinate for DFL (default: 16)
     """
     
     def __init__(
@@ -395,6 +434,9 @@ class CombinedDetectionLoss(nn.Module):
         use_quality_focal: bool = False,
         use_ctr_reg_weight: bool = False,
         class_weights: torch.Tensor = None,
+        use_dfl: bool = False,
+        dfl_weight: float = 0.5,
+        reg_max: int = 16,
     ):
         super().__init__()
         
@@ -405,6 +447,10 @@ class CombinedDetectionLoss(nn.Module):
         self.reg_loss_type = reg_loss_type
         self.use_quality_focal = use_quality_focal
         self.use_ctr_reg_weight = use_ctr_reg_weight
+        self.use_dfl = use_dfl
+        self.dfl_weight = dfl_weight
+        if use_dfl:
+            self.dfl_loss_fn = DFLLoss(reg_max=reg_max)
         
         self.focal_loss = FocalLoss(alpha=focal_alpha, gamma=focal_gamma, reduction='sum', class_weights=class_weights)
         if reg_loss_type == 'ciou':
@@ -430,6 +476,8 @@ class CombinedDetectionLoss(nn.Module):
         cls_targets: torch.Tensor,
         bbox_targets: torch.Tensor,
         centerness_targets: torch.Tensor,
+        bbox_dist: torch.Tensor = None,
+        target_dist: torch.Tensor = None,
     ) -> dict[str, torch.Tensor]:
         """
         Compute combined detection loss.
@@ -441,6 +489,8 @@ class CombinedDetectionLoss(nn.Module):
             cls_targets: (N,) class labels (-1 for ignore, 0 for background)
             bbox_targets: (N, 4) target boxes
             centerness_targets: (N,) centerness targets [0, 1]
+            bbox_dist: (N, 4*reg_max) predicted distribution logits (optional)
+            target_dist: (N, 4) target distances in grid units (optional)
         
         Returns:
             Dict with 'total', 'cls', 'reg', 'ctr' losses
@@ -457,6 +507,11 @@ class CombinedDetectionLoss(nn.Module):
                 fg_weights = pos_weights[pos_mask]
                 per_box_loss = self.reg_loss_fn_none(bbox_pred[pos_mask], bbox_targets[pos_mask])
                 reg_loss = (per_box_loss * fg_weights).sum() / fg_weights.sum().clamp(min=1e-4)
+                
+                # Distribution Focal Loss
+                if self.use_dfl and bbox_dist is not None and target_dist is not None:
+                    dfl_loss = self.dfl_loss_fn(bbox_dist[pos_mask], target_dist[pos_mask], fg_weights)
+                    reg_loss = reg_loss + self.dfl_weight * dfl_loss
             else:
                 reg_loss = bbox_pred.sum() * 0.0
                 
