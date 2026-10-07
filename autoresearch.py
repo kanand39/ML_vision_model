@@ -118,6 +118,7 @@ def run_experiment(
     train_split: str = "2007_train",
     eval_set: str = "val",
     voc0712: bool = False,
+    baseline_map: float = None,
     auto_commit: bool = True,
 ) -> dict:
     """
@@ -296,8 +297,8 @@ def run_experiment(
     val_loss = trainer.compute_val_loss(val_loader, max_batches=eval_batches)
     final_loss = val_loss
     
-    # Compare with running best (for 5-min runs, compare against 5-min frontier)
-    prev_best_mAP = get_best_map(standard_runs_only=(time_limit < 1000))
+    # Compare with running best (or calibrated baseline floor if provided)
+    prev_best_mAP = baseline_map if baseline_map is not None else get_best_map(standard_runs_only=(time_limit < 1000))
     
     # Count total experiments so far
     exp_count = 0
@@ -369,6 +370,13 @@ def run_experiment(
         running_best = prev_best_mAP
         print(f"❌ REGRESSION/NO GAIN: mAP={mAP:.4f} <= best={prev_best_mAP:.4f} -> DISCARD")
     
+    # Always persist latest checkpoint for inspection and post-processing tuning
+    latest_ckpt_path = CHECKPOINT_DIR / "novadet_latest.pt"
+    if hasattr(eval_model, 'save_checkpoint'):
+        eval_model.save_checkpoint(str(latest_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
+    else:
+        model.save_checkpoint(str(latest_ckpt_path), metrics={'mAP': mAP, 'val_loss': final_loss})
+        
     commit_hash = get_current_commit()
     log_experiment(
         exp_num=exp_count,
@@ -483,6 +491,7 @@ if __name__ == '__main__':
     parser.add_argument("--eval-set", type=str, default="val", choices=["val", "test"], help="Dataset split for evaluation ('val' or 'test')")
     parser.add_argument("--train-split", type=str, default="2007_train", choices=["2007_train", "2007_trainval", "0712_trainval"], help="Training data split ('2007_train', '2007_trainval', '0712_trainval')")
     parser.add_argument("--voc0712", action="store_true", help="Shortcut to train on standard VOC07+12 combined trainval set (16,551 images)")
+    parser.add_argument("--baseline-map", type=float, default=None, help="Explicit baseline reference floor for KEEP/DISCARD decision")
     args = parser.parse_args()
     
     train_kwargs = {}
@@ -636,5 +645,6 @@ if __name__ == '__main__':
         train_split=args.train_split,
         eval_set=args.eval_set,
         voc0712=args.voc0712,
+        baseline_map=args.baseline_map,
     )
 
