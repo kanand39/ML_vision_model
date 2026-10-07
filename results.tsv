@@ -175,3 +175,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 173	4ace377	0.699648	0.435487	18.90	DISCARD	Phase 2: Task-Aligned Learning (TAL + QFL) on Combined VOC07+12
 174	4ace377	0.699435	0.435078	19.70	KEEP	Phase 2: Task-Aligned Learning (TAL + QFL) on Combined VOC07+12
 175	32a6f41	0.713847	0.423577	17.14	KEEP	Phase 2b: TAL Precision Fine-Anneal with Multi-Scale Jitter on New Champion
+176	1ca6e99	0.638275	5.490696	16.82	DISCARD	Phase 4a: Distribution Focal Loss (DFL reg_max=16) on TAL Champion
