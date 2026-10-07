@@ -6,7 +6,8 @@ Handles XML annotation parsing, auto-download, and target formatting.
 """
 
 import torch
-from torch.utils.data import Dataset
+import bisect
+from torch.utils.data import Dataset, ConcatDataset
 from torchvision.datasets import VOCDetection
 from PIL import Image
 import xml.etree.ElementTree as ET
@@ -151,6 +152,25 @@ class VOCDataset(Dataset):
         return "unknown"
 
 
+def _get_raw_sample(dataset, idx: int) -> tuple[Image.Image, dict]:
+    """Recursively retrieve raw image and un-transformed annotation dict."""
+    if hasattr(dataset, 'get_raw'):
+        return dataset.get_raw(idx)
+    elif isinstance(dataset, ConcatDataset):
+        if idx < 0:
+            if -idx > len(dataset):
+                raise ValueError("absolute value of index should not exceed dataset length")
+            idx = len(dataset) + idx
+        dataset_idx = bisect.bisect_right(dataset.cumulative_sizes, idx)
+        if dataset_idx == 0:
+            sample_idx = idx
+        else:
+            sample_idx = idx - dataset.cumulative_sizes[dataset_idx - 1]
+        return _get_raw_sample(dataset.datasets[dataset_idx], sample_idx)
+    else:
+        raise AttributeError(f"Dataset of type {type(dataset)} does not support get_raw")
+
+
 class MosaicDataset(Dataset):
     """
     Mosaic data augmentation dataset wrapper (YOLO-style 4-image canvas).
@@ -211,7 +231,7 @@ class MosaicDataset(Dataset):
         ]
         
         for i, q_idx in enumerate(indices):
-            raw_img, raw_target = self.dataset.get_raw(q_idx)
+            raw_img, raw_target = _get_raw_sample(self.dataset, q_idx)
             qw = quadrants[i][2] - quadrants[i][0]
             qh = quadrants[i][3] - quadrants[i][1]
             if qw <= 0 or qh <= 0:

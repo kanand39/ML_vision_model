@@ -675,18 +675,16 @@ class Trainer:
             
             if feature_sizes is None:
                 feature_sizes = [(p.shape[2], p.shape[3]) for p in predictions['cls_logits']]
-                all_points = torch.cat(
-                    generate_points(feature_sizes, eval_model.strides, self.device),
-                    dim=0
-                )
+                points_per_level = generate_points(feature_sizes, eval_model.strides, self.device)
+                all_points = torch.cat(points_per_level, dim=0)
             
             total_batch_loss = 0.0
             for img_idx in range(images.shape[0]):
                 gt_boxes = targets[img_idx]['boxes'].to(self.device)
                 gt_labels = targets[img_idx]['labels'].to(self.device)
                 
-                cls_targets, reg_targets, ctr_targets = self.target_assigner(
-                    all_points, gt_boxes, gt_labels
+                cls_targets, reg_targets, ctr_targets = self.target_assigner.assign(
+                    points_per_level, gt_boxes, gt_labels
                 )
                 
                 cls_logits = torch.cat([
