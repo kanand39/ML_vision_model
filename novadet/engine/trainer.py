@@ -560,13 +560,14 @@ class Trainer:
             return self.ema.ema
         return self.model
     
-    def train_one_run(self, dataloader, time_limit: int = None) -> dict:
+    def train_one_run(self, dataloader, time_limit: int = None, batch_budget: int = None) -> dict:
         """
-        Train for one time-limited run.
+        Train for one run bounded by batch_budget or time_limit.
         
         Args:
             dataloader: Training DataLoader
             time_limit: Time limit in seconds (default: from config)
+            batch_budget: Exact number of batches to train. When set, overrides time_limit.
         
         Returns:
             Dict with run metrics
@@ -574,9 +575,15 @@ class Trainer:
         time_limit = time_limit or self.config.time_limit_seconds
         self.model.train()
         
-        # Initialize Warmup (30 batches) + Cosine Annealing per-step across this run budget
-        warmup_batches = 30
-        est_batches = max(int(time_limit / 0.68), 100)
+        # Batch budget or time-estimated batches
+        if batch_budget is not None and batch_budget > 0:
+            est_batches = batch_budget
+            warmup_batches = min(30, max(5, int(est_batches * 0.05)))
+            budget_mode = "batch"
+        else:
+            warmup_batches = 30
+            est_batches = max(int(time_limit / 0.68), 100)
+            budget_mode = "time"
         
         def lr_lambda(step):
             if step < warmup_batches:
@@ -589,29 +596,44 @@ class Trainer:
         self.scheduler = torch.optim.lr_scheduler.LambdaLR(self.optimizer, lr_lambda)
         
         start_time = time.time()
+        last_log_time = start_time
         epoch_losses = []
         batches_processed = 0
         
         print(f"\n{'='*60}")
-        print(f"Training Run | Time Limit: {time_limit}s | Est Batches: {est_batches} | Warmup: {warmup_batches} | Epoch: {self.epoch}")
+        if budget_mode == "batch":
+            print(f"Training Run | Batch Budget: {batch_budget} | Warmup: {warmup_batches} | Epoch: {self.epoch}")
+        else:
+            print(f"Training Run | Time Limit: {time_limit}s | Est Batches: {est_batches} | Warmup: {warmup_batches} | Epoch: {self.epoch}")
         print(f"{'='*60}")
         
         while True:
             for batch_idx, (images, targets) in enumerate(dataloader):
-                # Check time limit
+                # Check stop condition
                 elapsed = time.time() - start_time
-                if elapsed >= time_limit:
+                if budget_mode == "batch":
+                    if batches_processed >= batch_budget:
+                        print(f"\n🎯 Batch budget reached ({batches_processed} batches in {elapsed:.1f}s)")
+                        break
+                elif elapsed >= time_limit:
                     print(f"\n⏱ Time limit reached ({elapsed:.1f}s)")
                     break
                 
-                # Check close-mosaic schedule in the final fraction of time limit
+                # Check close-mosaic schedule in the final fraction of budget
                 if getattr(self.config, 'close_mosaic', False) and not getattr(self, '_mosaic_closed', False):
                     close_ratio = getattr(self.config, 'close_mosaic_ratio', 0.15)
-                    if elapsed >= time_limit * (1.0 - close_ratio):
+                    should_close = False
+                    if budget_mode == "batch":
+                        if batches_processed >= int(est_batches * (1.0 - close_ratio)):
+                            should_close = True
+                    elif elapsed >= time_limit * (1.0 - close_ratio):
+                        should_close = True
+                        
+                    if should_close:
                         if hasattr(dataloader.dataset, 'mosaic_prob'):
                             dataloader.dataset.mosaic_prob = 0.0
                             self._mosaic_closed = True
-                            print(f"\n[Close-Mosaic] Time elapsed >= {int((1.0 - close_ratio)*100)}%: zeroed mosaic_prob to 0.0 for clean tail fine-tuning!")
+                            print(f"\n[Close-Mosaic] Budget >= {int((1.0 - close_ratio)*100)}%: zeroed mosaic_prob to 0.0 for clean tail fine-tuning!")
                 
                 # Move to device first for GPU-accelerated operations
                 images = images.to(self.device)
@@ -738,16 +760,22 @@ class Trainer:
                 # Log
                 if batches_processed % self.config.log_interval == 0:
                     elapsed = time.time() - start_time
+                    interval_sec = time.time() - last_log_time
+                    sec_per_batch = interval_sec / self.config.log_interval
+                    last_log_time = time.time()
                     avg_loss = sum(epoch_losses[-self.config.log_interval:]) / min(len(epoch_losses), self.config.log_interval)
                     cur_lr = self.optimizer.param_groups[0]['lr']
-                    print(f"  [{elapsed:5.1f}s] batch {batches_processed:4d} | "
+                    print(f"  [{elapsed:5.1f}s | {sec_per_batch:.3f}s/b] batch {batches_processed:4d}/{est_batches} | "
                           f"lr: {cur_lr:.2e} | loss: {loss_val:.4f} | avg: {avg_loss:.4f} | "
                           f"cls: {batch_loss_dict['cls']:.4f} | "
                           f"reg: {batch_loss_dict['reg']:.4f} | "
                           f"ctr: {batch_loss_dict['ctr']:.4f}")
             
-            # Check if time is up
-            if time.time() - start_time >= time_limit:
+            # Check if budget is reached
+            if budget_mode == "batch":
+                if batches_processed >= batch_budget:
+                    break
+            elif time.time() - start_time >= time_limit:
                 break
             
             self.epoch += 1

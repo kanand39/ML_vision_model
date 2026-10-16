@@ -113,6 +113,9 @@ def run_experiment(
     score_threshold: float = 0.05,
     nms_threshold: float = 0.5,
     centerness_power: float = 0.25,
+    batch_budget: int = None,
+    num_workers: int = 0,
+    seed: int = None,
     lr: float = None,
     batch_size: int = None,
     model_config_kwargs: dict = None,
@@ -155,9 +158,20 @@ def run_experiment(
         auto_commit: If True, commits on KEEP
     """
     device = get_device()
+    if seed is not None:
+        import random
+        import numpy as np
+        torch.manual_seed(seed)
+        np.random.seed(seed)
+        random.seed(seed)
+        print(f"🌱 Fixed random seed: {seed}")
+        
     print(f"\n{'='*70}")
     print(f"AUTORESEARCH EXPERIMENT: {description}")
-    print(f"Time Budget: {time_limit}s | Device: {device} | Eval batches: {eval_batches}")
+    if batch_budget is not None:
+        print(f"Batch Budget: {batch_budget} batches | Device: {device} | Eval batches: {eval_batches}")
+    else:
+        print(f"Time Budget: {time_limit}s | Device: {device} | Eval batches: {eval_batches}")
     print(f"COCO Init: {use_coco_pretrained} | Deformable: {use_deformable} | PAFPN: {use_pafpn} | TAL: {use_task_aligned} | SPPF: {use_sppf} | BiFPN: {use_bifpn_skips} | GeomCtr: {use_geom_centerness} | CoordAttn: {use_coord_attn} | ResTower: {use_residual_tower} | StripConv: {use_strip_conv} | RFB: {use_rfb} | DilatedCtx: {use_dilated_context} | ScaleAware: {use_scale_aware} | LevelScales: {use_level_scales} | StructContext: {use_struct_context} | Mosaic: {use_mosaic} (p={mosaic_prob})")
     print(f"{'='*70}\n")
     
@@ -266,12 +280,12 @@ def run_experiment(
     model = model.to(device)
     
     # DataLoaders
-    actual_split = "0712_trainval" if voc0712 else train_split
+    actual_split = "clean_0712" if voc0712 else train_split
     print(f"Preparing DataLoaders (Train: {actual_split}, Eval: {eval_set})...")
     train_loader = create_train_dataloader(
         image_size=train_cfg.image_size,
         batch_size=train_cfg.batch_size,
-        num_workers=2,
+        num_workers=num_workers,
         use_mosaic=use_mosaic,
         mosaic_prob=mosaic_prob,
         dataset_split=actual_split,
@@ -279,7 +293,7 @@ def run_experiment(
     val_loader = create_val_dataloader(
         image_size=train_cfg.image_size,
         batch_size=train_cfg.batch_size,
-        num_workers=2,
+        num_workers=num_workers,
         image_set=eval_set,
         keep_difficult=True,
     )
@@ -287,7 +301,7 @@ def run_experiment(
     # Train
     trainer = Trainer(model=model, train_config=train_cfg, device=device)
     train_start = time.time()
-    train_metrics = trainer.train_one_run(dataloader=train_loader, time_limit=time_limit)
+    train_metrics = trainer.train_one_run(dataloader=train_loader, time_limit=time_limit, batch_budget=batch_budget)
     train_time = time.time() - train_start
     
     # Evaluate
@@ -302,13 +316,14 @@ def run_experiment(
         device=device,
         use_07_metric=True,
     )
-    eval_metrics = evaluator.evaluate(eval_model, val_loader, max_batches=eval_batches)
+    eval_max_batches = eval_batches if (eval_batches is not None and eval_batches > 0) else None
+    eval_metrics = evaluator.evaluate(eval_model, val_loader, max_batches=eval_max_batches)
     
     mAP = eval_metrics.get('mAP', 0.0)
     fps = eval_metrics.get('fps', 0.0)
     
     print("Computing true validation loss in eval mode...")
-    val_loss = trainer.compute_val_loss(val_loader, max_batches=eval_batches)
+    val_loss = trainer.compute_val_loss(val_loader, max_batches=eval_max_batches)
     final_loss = val_loss
     
     # Compare with running best (or calibrated baseline floor if provided)
@@ -444,7 +459,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="NovaDet Autoresearch Runner")
     parser.add_argument("--desc", type=str, default="experiment", help="Description of experiment")
     parser.add_argument("--time-limit", type=int, default=300, help="Training time in seconds")
-    parser.add_argument("--eval-batches", type=int, default=50, help="Number of validation batches to evaluate")
+    parser.add_argument("--batches", type=int, default=None, help="Exact number of batches to train (overrides time-limit)")
+    parser.add_argument("--num-workers", type=int, default=0, help="Number of dataloader workers (default: 0)")
+    parser.add_argument("--seed", type=int, default=None, help="Random seed for reproducibility")
+    parser.add_argument("--eval-batches", type=int, default=50, help="Number of validation batches to evaluate (0 or None for full set)")
     parser.add_argument("--fresh", action="store_true", help="Do not resume from previous best checkpoint")
     parser.add_argument("--coco", action="store_true", help="Initialize from COCO pre-trained detection weights")
     parser.add_argument("--deformable", action="store_true", help="Use deformable convs in detection head")
@@ -460,7 +478,7 @@ if __name__ == '__main__':
     parser.add_argument("--ctr-weight", type=float, default=None, help="Override centerness loss weight")
     parser.add_argument("--freeze-stages", type=int, default=None, help="Override backbone freeze stages (0=train all stages)")
     parser.add_argument("--center-sampling-radius", type=float, default=None, help="FCOS center sampling radius (e.g. 1.5)")
-    parser.add_argument("--score-thresh", type=float, default=0.05, help="Detection score threshold for evaluation (default: 0.05)")
+    parser.add_argument("--score-thresh", type=float, default=0.035, help="Detection score threshold for evaluation (default: 0.035)")
     parser.add_argument("--ctr-power", type=float, default=0.25, help="Centerness weighting power for post-processing (default: 0.25)")
     parser.add_argument("--ema", action="store_true", help="Use Exponential Moving Average (EMA) for model weights")
     parser.add_argument("--backbone", type=str, default="resnet50", help="Backbone architecture ('resnet50', 'convnext_tiny')")
@@ -503,8 +521,8 @@ if __name__ == '__main__':
     parser.add_argument("--close-mosaic", action="store_true", help="Zero out mosaic_prob in final 15%% of training budget")
     parser.add_argument("--ctr-target-power", type=float, default=0.5, help="Exponent for target centerness computation (default: 0.5 = sqrt)")
     parser.add_argument("--eval-set", type=str, default="val", choices=["val", "test"], help="Dataset split for evaluation ('val' or 'test')")
-    parser.add_argument("--train-split", type=str, default="2007_train", choices=["2007_train", "2007_trainval", "0712_trainval"], help="Training data split ('2007_train', '2007_trainval', '0712_trainval')")
-    parser.add_argument("--voc0712", action="store_true", help="Shortcut to train on standard VOC07+12 combined trainval set (16,551 images)")
+    parser.add_argument("--train-split", type=str, default="2007_train", choices=["2007_train", "2007_trainval", "0712_trainval", "clean_0712"], help="Training data split ('2007_train', '2007_trainval', 'clean_0712')")
+    parser.add_argument("--voc0712", action="store_true", help="Shortcut to train on clean VOC07+12 combined train set (14,041 images)")
     parser.add_argument("--dfl", action="store_true", help="Use Distribution Focal Loss (DFL) with general distribution regression (Li et al., 2020)")
     parser.add_argument("--baseline-map", type=float, default=None, help="Explicit baseline reference floor for KEEP/DISCARD decision")
     args = parser.parse_args()
@@ -621,6 +639,9 @@ if __name__ == '__main__':
     run_experiment(
         description=args.desc,
         time_limit=args.time_limit,
+        batch_budget=args.batches,
+        num_workers=args.num_workers,
+        seed=args.seed,
         eval_batches=args.eval_batches,
         resume_from_best=not args.fresh,
         use_coco_pretrained=args.coco,

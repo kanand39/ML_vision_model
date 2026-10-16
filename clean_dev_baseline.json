@@ -1,0 +1,9 @@
+{
+  "checkpoint": "checkpoints/novadet_best.pt",
+  "dataset": "VOC2007 val (clean dev set)",
+  "total_images": 2510,
+  "mAP_11point": 0.7087,
+  "mAP_continuous": 0.7284,
+  "fps": 17.46,
+  "eval_time_sec": 253.2
+}

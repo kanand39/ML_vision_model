@@ -64,7 +64,13 @@ def create_train_dataloader(
     if data_dir:
         kwargs['root'] = data_dir
     
-    if dataset_split == "0712_trainval":
+    if dataset_split in ("07train_12trainval", "clean_0712"):
+        # Clean benchmark protocol: 2007 train (2,501) + 2012 trainval (11,540) = 14,041 images
+        # Leaving VOC2007 val (2,510 images) completely untouched as a clean, uncontaminated dev set
+        ds07 = VOCDataset(year='2007', image_set='train', download=True, **kwargs)
+        ds12 = VOCDataset(year='2012', image_set='trainval', download=True, **kwargs)
+        dataset = ConcatDataset([ds07, ds12])
+    elif dataset_split == "0712_trainval":
         ds07 = VOCDataset(year='2007', image_set='trainval', download=True, **kwargs)
         ds12 = VOCDataset(year='2012', image_set='trainval', download=True, **kwargs)
         dataset = ConcatDataset([ds07, ds12])

@@ -177,3 +177,6 @@ experiment	commit	mAP	val_loss	fps	status	description
 175	32a6f41	0.713847	0.423577	17.14	KEEP	Phase 2b: TAL Precision Fine-Anneal with Multi-Scale Jitter on New Champion
 176	1ca6e99	0.638275	5.490696	16.82	DISCARD	Phase 4a: Distribution Focal Loss (DFL reg_max=16) on TAL Champion
 177	ef9383c	0.697280	0.456591	18.37	DISCARD	Phase 4b: TAL Precision Anneal with Multi-Scale & Mosaic Shutoff on Champion
+178	9137d23	0.681271	0.443228	20.08	DISCARD	Exp 178: Clean 07+12 Mosaic Shutoff on TAL Champion (500 batches, full dev eval)
+179	9137d23	0.818825	0.253655	18.31	KEEP	Exp 179: 12-Pass Overnight Full Convergence on Clean 0712 Dataset (42k Batches, mAP: 0.8188)
+180	9137d23	0.835505	0.197034	20.05	KEEP	Exp 180: NovaDet-Slim Clean Overnight (14 Passes, Pruned USC+QALM, 0.8355 dev / 0.8405 test @ 20.1 FPS)
