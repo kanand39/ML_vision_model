@@ -116,6 +116,39 @@ class ResNetBackbone(nn.Module):
         """Return output channels for C3, C4, C5."""
         return [self.OUT_CHANNELS['C3'], self.OUT_CHANNELS['C4'], self.OUT_CHANNELS['C5']]
 
+    def fuse(self):
+        """
+        Fuse Conv2d and BatchNorm2d layers in ResNet-50 for high-throughput inference.
+        Eliminates 53 BatchNorm layers, reducing kernel launches and memory bandwidth.
+        """
+        from torchvision.models.resnet import Bottleneck
+        from torch.nn.utils.fusion import fuse_conv_bn_eval
+
+        self.eval()
+        # Stem: conv1 + bn1
+        if isinstance(self.stem[0], nn.Conv2d) and isinstance(self.stem[1], (nn.BatchNorm2d, nn.SyncBatchNorm)):
+            self.stem[0] = fuse_conv_bn_eval(self.stem[0], self.stem[1])
+            self.stem[1] = nn.Identity()
+
+        # ResNet stages 1-4
+        for layer in [self.layer1, self.layer2, self.layer3, self.layer4]:
+            for block in layer:
+                if isinstance(block, Bottleneck):
+                    if isinstance(block.bn1, (nn.BatchNorm2d, nn.SyncBatchNorm)):
+                        block.conv1 = fuse_conv_bn_eval(block.conv1, block.bn1)
+                        block.bn1 = nn.Identity()
+                    if isinstance(block.bn2, (nn.BatchNorm2d, nn.SyncBatchNorm)):
+                        block.conv2 = fuse_conv_bn_eval(block.conv2, block.bn2)
+                        block.bn2 = nn.Identity()
+                    if isinstance(block.bn3, (nn.BatchNorm2d, nn.SyncBatchNorm)):
+                        block.conv3 = fuse_conv_bn_eval(block.conv3, block.bn3)
+                        block.bn3 = nn.Identity()
+                    if block.downsample is not None:
+                        if isinstance(block.downsample[1], (nn.BatchNorm2d, nn.SyncBatchNorm)):
+                            block.downsample[0] = fuse_conv_bn_eval(block.downsample[0], block.downsample[1])
+                            block.downsample[1] = nn.Identity()
+        return self
+
 
 class ConvNeXtBackbone(nn.Module):
     """

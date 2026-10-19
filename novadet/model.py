@@ -193,7 +193,7 @@ class NovaDet(nn.Module):
         score_threshold: float = 0.3,
         nms_threshold: float = 0.5,
         max_detections: int = 100,
-        centerness_power: float = 0.25,
+        centerness_power: float = None,
     ) -> list[dict[str, torch.Tensor]]:
         """
         Run inference and return post-processed detections.
@@ -204,13 +204,16 @@ class NovaDet(nn.Module):
             score_threshold: Minimum detection confidence
             nms_threshold: NMS IoU threshold
             max_detections: Maximum detections per image
-            centerness_power: Exponent for centerness weighting (default: 0.25)
+            centerness_power: Exponent for centerness weighting (default: 0.0 for TAL, 0.25 for baseline)
         
         Returns:
             List of dicts per image with 'boxes', 'scores', 'labels'
         """
         self.eval()
         
+        if centerness_power is None:
+            centerness_power = 0.0 if getattr(self, 'use_task_aligned', False) else 0.25
+
         if image_sizes is None:
             image_sizes = [(images.shape[2], images.shape[3])] * images.shape[0]
         
@@ -229,7 +232,17 @@ class NovaDet(nn.Module):
         )
         
         return results
-    
+
+    def fuse(self):
+        """
+        Fuse Conv2d and BatchNorm2d layers across the model for ultra-low latency inference.
+        Eliminates 53 BatchNorm operations in the backbone with mathematically identical output.
+        """
+        self.eval()
+        if hasattr(self.backbone, 'fuse'):
+            self.backbone.fuse()
+        return self
+
     def count_parameters(self) -> dict[str, int]:
         """Count parameters in each component."""
         counts = {

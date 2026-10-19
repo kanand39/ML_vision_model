@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""
+NovaDet Real-Time Visual Demo (Webcam, Video & Image Stream).
+
+Interactive anchor-free object detection powered by the champion NovaDet-Slim model.
+
+Usage:
+    python demo.py                            # Default: MacBook FaceTime camera (device 0)
+    python demo.py --source 1                 # External camera (e.g. Logitech Brio)
+    python demo.py --source path/to/video.mp4 # Video file playback
+    python demo.py --source path/to/image.jpg # Single image prediction
+    python demo.py --image-size 512           # Ultra-fast mode (>30 FPS)
+    python demo.py --no-fuse                  # Run without Conv+BN fusion
+
+Interactive Controls in Webcam Window:
+    [ / ]   : Decrease / Increase confidence threshold by 0.05
+    s       : Save high-resolution snapshot with detections to 'detections/'
+    f       : Toggle Conv+BN fusion live
+    q / ESC : Exit demo
+"""
+
+import argparse
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+import cv2
+import numpy as np
+import torch
+from torchvision import transforms
+
+from config import CHECKPOINT_DIR, VOC_CLASSES, get_device
+from novadet.model import NovaDet
+
+# ─── Curated Modern Palette for Pascal VOC (20 Classes) ──────────────────────
+# Hex colors mapped to BGR for OpenCV
+CLASS_HEX_COLORS = [
+    "#38bdf8",  # aeroplane: sky blue
+    "#34d399",  # bicycle: emerald
+    "#fbbf24",  # bird: amber
+    "#60a5fa",  # boat: blue
+    "#f472b6",  # bottle: pink
+    "#a78bfa",  # bus: purple
+    "#f87171",  # car: red
+    "#fb923c",  # cat: orange
+    "#94a3b8",  # chair: slate
+    "#a3e635",  # cow: lime
+    "#d97706",  # diningtable: dark amber
+    "#f59e0b",  # dog: gold
+    "#c084fc",  # horse: violet
+    "#e879f9",  # motorbike: fuchsia
+    "#22d3ee",  # person: cyan
+    "#4ade80",  # pottedplant: green
+    "#e2e8f0",  # sheep: light gray
+    "#818cf8",  # sofa: indigo
+    "#facc15",  # train: yellow
+    "#2dd4bf",  # tvmonitor: teal
+]
+
+
+def hex_to_bgr(hex_str: str) -> tuple[int, int, int]:
+    hex_str = hex_str.lstrip("#")
+    r, g, b = tuple(int(hex_str[i : i + 2], 16) for i in (0, 2, 4))
+    return (b, g, r)
+
+
+CLASS_BGR_COLORS = [hex_to_bgr(h) for h in CLASS_HEX_COLORS]
+
+
+def draw_hud(
+    frame: np.ndarray,
+    fps: float,
+    latency_ms: float,
+    threshold: float,
+    num_detections: int,
+    device_name: str,
+    fused: bool,
+) -> np.ndarray:
+    """Draw a modern translucent HUD banner at the top of the frame."""
+    h, w, _ = frame.shape
+    banner_height = 42
+
+    # Translucent overlay banner
+    overlay = frame.copy()
+    cv2.rectangle(overlay, (0, 0), (w, banner_height), (15, 23, 42), -1)  # dark slate #0f172a
+    cv2.addWeighted(overlay, 0.78, frame, 0.22, 0, frame)
+
+    # Accent top border
+    cv2.line(frame, (0, banner_height), (w, banner_height), (56, 189, 248), 1)
+
+    # Info chips
+    title = f"NovaDet-Slim | {device_name}"
+    metrics = f"FPS: {fps:.1f} ({latency_ms:.1f} ms) | Thresh: {threshold:.2f} | Detections: {num_detections}"
+    mode = "FUSED" if fused else "STANDARD"
+
+    cv2.putText(frame, title, (14, 26), cv2.FONT_HERSHEY_DUPLEX, 0.65, (248, 250, 252), 1, cv2.LINE_AA)
+    cv2.putText(frame, metrics, (260, 26), cv2.FONT_HERSHEY_DUPLEX, 0.55, (226, 232, 240), 1, cv2.LINE_AA)
+
+    # Mode badge
+    badge_color = (16, 185, 129) if fused else (148, 163, 184)  # green if fused
+    cv2.rectangle(frame, (w - 110, 8), (w - 14, 34), badge_color, 1)
+    cv2.putText(frame, mode, (w - 100, 25), cv2.FONT_HERSHEY_DUPLEX, 0.45, badge_color, 1, cv2.LINE_AA)
+
+    return frame
+
+
+def draw_detections(
+    frame: np.ndarray,
+    detections: dict[str, torch.Tensor],
+    score_threshold: float,
+) -> tuple[np.ndarray, int]:
+    """Render bounding boxes and label pills on the frame."""
+    boxes = detections["boxes"].cpu().numpy()
+    scores = detections["scores"].cpu().numpy()
+    labels = detections["labels"].cpu().numpy()
+
+    count = 0
+    h, w, _ = frame.shape
+
+    for box, score, label in zip(boxes, scores, labels):
+        if score < score_threshold:
+            continue
+
+        count += 1
+        x1, y1, x2, y2 = map(int, box)
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(w - 1, x2), min(h - 1, y2)
+
+        cls_id = int(label) - 1
+        cls_name = VOC_CLASSES[cls_id] if 0 <= cls_id < len(VOC_CLASSES) else f"class_{label}"
+        color = CLASS_BGR_COLORS[cls_id % len(CLASS_BGR_COLORS)]
+
+        # 1. Bounding box
+        cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2, cv2.LINE_AA)
+
+        # 2. Pill label background
+        label_text = f"{cls_name} {int(score * 100)}%"
+        (tw, th), baseline = cv2.getTextSize(label_text, cv2.FONT_HERSHEY_DUPLEX, 0.50, 1)
+
+        pill_y1 = max(0, y1 - th - 8)
+        pill_y2 = y1
+        pill_x1 = x1
+        pill_x2 = x1 + tw + 10
+
+        # Draw filled pill with border
+        cv2.rectangle(frame, (pill_x1, pill_y1), (pill_x2, pill_y2), color, -1)
+        cv2.putText(
+            frame,
+            label_text,
+            (pill_x1 + 5, pill_y2 - 4),
+            cv2.FONT_HERSHEY_DUPLEX,
+            0.50,
+            (15, 23, 42),  # dark text on vibrant pill
+            1,
+            cv2.LINE_AA,
+        )
+
+    return frame, count
+
+
+def main():
+    parser = argparse.ArgumentParser(description="NovaDet Real-Time Visual Object Detection Demo")
+    parser.add_argument(
+        "--source",
+        type=str,
+        default="0",
+        help="Input source: '0' for built-in camera, '1' for external webcam (e.g. Logitech Brio), or path to video/image file",
+    )
+    parser.add_argument("--checkpoint", type=str, default=None, help="Path to model checkpoint")
+    parser.add_argument("--image-size", type=int, default=576, help="Inference resolution (default: 576)")
+    parser.add_argument("--threshold", type=float, default=0.35, help="Initial confidence threshold (default: 0.35)")
+    parser.add_argument("--nms-threshold", type=float, default=0.5, help="NMS IoU threshold (default: 0.5)")
+    parser.add_argument("--no-fuse", action="store_true", help="Disable Conv+BN fusion")
+    parser.add_argument("--save-only", action="store_true", help="Save predictions without opening GUI window")
+    args = parser.parse_args()
+
+    device_str = get_device()
+    device = torch.device(device_str)
+    device_label = "Apple Silicon (MPS)" if device_str == "mps" else ("NVIDIA GPU (CUDA)" if device_str == "cuda" else "CPU")
+
+    # Locate checkpoint
+    if args.checkpoint:
+        ckpt_path = Path(args.checkpoint)
+    else:
+        best = Path(CHECKPOINT_DIR) / "novadet_best.pt"
+        latest = Path(CHECKPOINT_DIR) / "novadet_latest.pt"
+        ckpt_path = best if best.exists() else latest
+
+    if not ckpt_path.exists():
+        print(f"❌ Checkpoint not found at: {ckpt_path}")
+        return
+
+    print(f"\n{'='*70}")
+    print(f"🚀 NOVADET REAL-TIME DETECTION DEMO")
+    print(f"Device: {device_label} | Checkpoint: {ckpt_path.name}")
+    print(f"Input Source: {args.source} | Resolution: {args.image_size}px | Init Threshold: {args.threshold:.2f}")
+    print(f"{'='*70}\n")
+
+    print("📂 Loading NovaDet model...")
+    model, _ = NovaDet.load_checkpoint(str(ckpt_path), device=device)
+    model.eval()
+
+    is_fused = False
+    if not args.no_fuse:
+        print("⚡ Fusing Conv2d and BatchNorm2d layers for ultra-low latency...")
+        model.fuse()
+        is_fused = True
+
+    # Image normalization transform
+    img_transform = transforms.Compose(
+        [
+            transforms.ToPILImage(),
+            transforms.Resize((args.image_size, args.image_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+        ]
+    )
+
+    # Setup input source
+    is_cam = args.source.isdigit()
+    if is_cam:
+        cam_idx = int(args.source)
+        print(f"📹 Opening camera stream {cam_idx} (e.g. Logitech Brio / FaceTime)...")
+        cap = cv2.VideoCapture(cam_idx)
+        if not cap.isOpened() and cam_idx != 0:
+            print(f"⚠️ Camera {cam_idx} could not be opened. Falling back to camera 0...")
+            cam_idx = 0
+            cap = cv2.VideoCapture(0)
+
+        if not cap.isOpened():
+            print("❌ Error: Unable to open any webcam. Please check macOS camera permissions.")
+            return
+
+        # Attempt to request smooth 720p / 1080p stream
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+    else:
+        source_path = Path(args.source)
+        if not source_path.exists():
+            print(f"❌ File does not exist: {source_path}")
+            return
+        if source_path.suffix.lower() in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]:
+            # Single image mode
+            frame = cv2.imread(str(source_path))
+            h_orig, w_orig = frame.shape[:2]
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            input_tensor = img_transform(rgb).unsqueeze(0).to(device)
+
+            t0 = time.time()
+            with torch.no_grad():
+                results = model.predict(
+                    input_tensor,
+                    image_sizes=[(h_orig, w_orig)],
+                    score_threshold=0.035,
+                    nms_threshold=args.nms_threshold,
+                    centerness_power=0.0,
+                )
+            dur = (time.time() - t0) * 1000
+
+            annotated, count = draw_detections(frame, results[0], args.threshold)
+            annotated = draw_hud(annotated, 1000.0 / max(dur, 1e-4), dur, args.threshold, count, device_label, is_fused)
+
+            out_dir = PROJECT_ROOT / "detections"
+            out_dir.mkdir(exist_ok=True)
+            out_file = out_dir / f"detection_{source_path.stem}.jpg"
+            cv2.imwrite(str(out_file), annotated)
+            print(f"✅ Detection complete: {count} objects in {dur:.1f}ms. Saved to {out_file}")
+
+            if not getattr(args, 'save_only', False):
+                try:
+                    cv2.imshow("NovaDet Detection Preview (Press any key to close)", annotated)
+                    cv2.waitKey(0)
+                    cv2.destroyAllWindows()
+                except Exception:
+                    pass
+            return
+        else:
+            # Video file mode
+            cap = cv2.VideoCapture(str(source_path))
+
+    # Real-Time Video / Webcam Loop
+    window_name = "NovaDet Real-Time Vision Demo (Logitech Brio / Webcam)"
+    cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+
+    cur_thresh = args.threshold
+    fps_smooth = 20.0
+    frame_idx = 0
+
+    print("\n🎮 Live Controls:")
+    print("  • '[' / ']' : Lower / Raise confidence threshold")
+    print("  • 's'       : Capture snapshot to 'detections/'")
+    print("  • 'f'       : Toggle Conv+BN fusion live")
+    print("  • 'q' / ESC : Quit\n")
+
+    try:
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                print("End of stream or disconnected camera.")
+                break
+
+            h_orig, w_orig = frame.shape[:2]
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            input_tensor = img_transform(rgb).unsqueeze(0).to(device)
+
+            t0 = time.time()
+            with torch.no_grad():
+                results = model.predict(
+                    input_tensor,
+                    image_sizes=[(h_orig, w_orig)],
+                    score_threshold=0.035,
+                    nms_threshold=args.nms_threshold,
+                    centerness_power=0.0,
+                )
+            if device.type == "mps":
+                torch.mps.synchronize()
+            elif device.type == "cuda":
+                torch.cuda.synchronize()
+
+            dur_sec = time.time() - t0
+            cur_fps = 1.0 / max(dur_sec, 1e-4)
+            fps_smooth = 0.90 * fps_smooth + 0.10 * cur_fps
+
+            # Render annotations and HUD
+            annotated_frame, det_count = draw_detections(frame, results[0], cur_thresh)
+            annotated_frame = draw_hud(
+                annotated_frame,
+                fps=fps_smooth,
+                latency_ms=dur_sec * 1000.0,
+                threshold=cur_thresh,
+                num_detections=det_count,
+                device_name=device_label,
+                fused=is_fused,
+            )
+
+            cv2.imshow(window_name, annotated_frame)
+
+            # Key handling
+            key = cv2.waitKey(1) & 0xFF
+            if key in (27, ord("q")):  # ESC or q
+                break
+            elif key == ord("]"):
+                cur_thresh = min(0.95, cur_thresh + 0.05)
+                print(f"🎯 Confidence Threshold: {cur_thresh:.2f}")
+            elif key == ord("["):
+                cur_thresh = max(0.05, cur_thresh - 0.05)
+                print(f"🎯 Confidence Threshold: {cur_thresh:.2f}")
+            elif key == ord("s"):
+                out_dir = PROJECT_ROOT / "detections"
+                out_dir.mkdir(exist_ok=True)
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                snap_path = out_dir / f"webcam_snapshot_{timestamp}.jpg"
+                cv2.imwrite(str(snap_path), annotated_frame)
+                print(f"📸 Saved snapshot to: {snap_path}")
+            elif key == ord("f"):
+                if is_fused:
+                    print("⚠️ Model is already fused. Re-initialize model to unfuse.")
+                else:
+                    model.fuse()
+                    is_fused = True
+                    print("⚡ Conv+BN fused! Faster inference enabled.")
+
+            frame_idx += 1
+
+    finally:
+        cap.release()
+        cv2.destroyAllWindows()
+        print("\n👋 Demo exited cleanly.")
+
+
+if __name__ == "__main__":
+    main()

@@ -135,6 +135,12 @@ The model was optimized using the autonomous research methodology ([karpathy/aut
 | :---: | :---: |
 | ![Pareto Frontier](plots/pareto_frontier.png) | ![Autoresearch Progress](plots/progress.png) |
 
+### Qualitative Test Detections
+
+Predictions generated on challenging multi-object scenes from the official Pascal VOC2007 test set:
+
+![Qualitative Detections Collage](plots/qualitative_detections.png)
+
 ---
 
 ## 🔒 Clean Data Protocol (Zero Leakage)
@@ -158,7 +164,29 @@ pip install -r requirements.txt
 git lfs pull   # Pull champion checkpoint weights
 ```
 
-### 2. Standalone Evaluation
+### 2. Real-Time Interactive Webcam Demo
+
+Run live object detection through your webcam (MacBook FaceTime or external Logitech Brio) with real-time HUD and interactive keyboard controls:
+
+```bash
+# Default camera (MacBook built-in FaceTime HD)
+python demo.py
+
+# External webcam (e.g. Logitech Brio / USB Camera)
+python demo.py --source 1
+
+# Video or image prediction
+python demo.py --source path/to/video.mp4
+python demo.py --source path/to/image.jpg
+```
+
+**Live Keybindings:**
+* `[` / `]` : Dynamically lower or raise confidence threshold on the fly
+* `s` : Capture and save high-resolution snapshot to `detections/`
+* `f` : Toggle Conv+BN fusion live to compare inference frame rates
+* `q` / `ESC` : Exit demo
+
+### 3. Standalone Benchmark Evaluation
 
 Evaluate the champion model on the clean development set or the official test set:
 
@@ -173,7 +201,7 @@ python evaluate.py --split test
 python evaluate.py --max-batches 10
 ```
 
-### 3. Training & Reproduction
+### 4. Training & Reproduction
 
 Train NovaDet-Slim from official COCO pre-trained weights on the clean dataset partition:
 
@@ -181,7 +209,7 @@ Train NovaDet-Slim from official COCO pre-trained weights on the clean dataset p
 python train_overnight_slim.py --num-passes 14 --lr 1e-4 --batch-size 4 --image-size 576
 ```
 
-### 4. Exporting Checkpoints
+### 5. Exporting Checkpoints
 
 ```bash
 python export.py
