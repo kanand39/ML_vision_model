@@ -15,7 +15,7 @@ DATA_DIR = PROJECT_ROOT / ".data"
 CHECKPOINT_DIR = PROJECT_ROOT / "checkpoints"
 PLOTS_DIR = PROJECT_ROOT / "docs" / "plots"
 BENCHMARK_FILE = PROJECT_ROOT / "benchmarks.json"
-TRAINING_LOG_FILE = PROJECT_ROOT / "docs" / "TRAINING_LOG.md"
+TRAINING_LOG_FILE = PROJECT_ROOT / "docs" / "training_log.md"
 
 # Ensure directories exist
 DATA_DIR.mkdir(exist_ok=True)
