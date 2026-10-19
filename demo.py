@@ -20,6 +20,7 @@ Interactive Controls in Webcam Window:
 """
 
 import argparse
+import select
 import sys
 import time
 from datetime import datetime
@@ -296,6 +297,10 @@ def main():
     # Real-Time Video / Webcam Loop
     window_name = "NovaDet Real-Time Vision Demo (Logitech Brio / Webcam)"
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+    try:
+        cv2.startWindowThread()
+    except Exception:
+        pass
 
     cur_thresh = args.threshold
     fps_smooth = 20.0
@@ -305,7 +310,8 @@ def main():
     print("  • '[' / ']' : Lower / Raise confidence threshold")
     print("  • 's'       : Capture snapshot to 'detections/'")
     print("  • 'f'       : Toggle Conv+BN fusion live")
-    print("  • 'q' / ESC : Quit\n")
+    print("  • 'q' / ESC : Quit (in OpenCV window)")
+    print("  • Terminal  : Type 'q' + Enter or press Ctrl+C anytime to quit\n")
 
     try:
         while True:
@@ -350,9 +356,18 @@ def main():
 
             cv2.imshow(window_name, annotated_frame)
 
-            # Key handling
-            key = cv2.waitKey(1) & 0xFF
-            if key in (27, ord("q")):  # ESC or q
+            # 1. Check if user clicked window's red (x) close button
+            try:
+                if cv2.getWindowProperty(window_name, cv2.WND_PROP_VISIBLE) < 1:
+                    print("\nWindow closed by user.")
+                    break
+            except Exception:
+                break
+
+            # 2. Key handling in OpenCV window (10ms wait allows Cocoa to pump events properly)
+            key = cv2.waitKey(10) & 0xFF
+            if key in (27, ord("q"), ord("Q")):  # ESC, 'q', or 'Q'
+                print("\nQuit key received from demo window.")
                 break
             elif key == ord("]"):
                 cur_thresh = min(0.95, cur_thresh + 0.05)
@@ -360,14 +375,14 @@ def main():
             elif key == ord("["):
                 cur_thresh = max(0.05, cur_thresh - 0.05)
                 print(f"🎯 Confidence Threshold: {cur_thresh:.2f}")
-            elif key == ord("s"):
+            elif key in (ord("s"), ord("S")):
                 out_dir = PROJECT_ROOT / "detections"
                 out_dir.mkdir(exist_ok=True)
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
                 snap_path = out_dir / f"webcam_snapshot_{timestamp}.jpg"
                 cv2.imwrite(str(snap_path), annotated_frame)
                 print(f"📸 Saved snapshot to: {snap_path}")
-            elif key == ord("f"):
+            elif key in (ord("f"), ord("F")):
                 if is_fused:
                     print("⚠️ Model is already fused. Re-initialize model to unfuse.")
                 else:
@@ -375,12 +390,28 @@ def main():
                     is_fused = True
                     print("⚡ Conv+BN fused! Faster inference enabled.")
 
+            # 3. Fallback terminal input: in case terminal currently has keyboard focus
+            if sys.stdin.isatty():
+                try:
+                    rlist, _, _ = select.select([sys.stdin], [], [], 0)
+                    if rlist:
+                        line = sys.stdin.readline().strip().lower()
+                        if line in ("q", "quit", "exit"):
+                            print("\nQuit command received from terminal.")
+                            break
+                except Exception:
+                    pass
+
             frame_idx += 1
 
+    except KeyboardInterrupt:
+        print("\nInterrupt signal (Ctrl+C) received.")
     finally:
         cap.release()
         cv2.destroyAllWindows()
-        print("\n👋 Demo exited cleanly.")
+        for _ in range(5):
+            cv2.waitKey(1)
+        print("👋 Demo exited cleanly.")
 
 
 if __name__ == "__main__":
