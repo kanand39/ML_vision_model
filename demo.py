@@ -112,6 +112,7 @@ def draw_detections(
     frame: np.ndarray,
     detections: dict[str, torch.Tensor],
     score_threshold: float,
+    model_size: int = 576,
 ) -> tuple[np.ndarray, int]:
     """Render bounding boxes and label pills on the frame."""
     boxes = detections["boxes"].cpu().numpy()
@@ -120,17 +121,22 @@ def draw_detections(
 
     count = 0
     h, w, _ = frame.shape
+    scale_x = w / float(model_size)
+    scale_y = h / float(model_size)
 
     for box, score, label in zip(boxes, scores, labels):
         if score < score_threshold:
             continue
 
         count += 1
-        x1, y1, x2, y2 = map(int, box)
-        x1, y1 = max(0, x1), max(0, y1)
-        x2, y2 = min(w - 1, x2), min(h - 1, y2)
+        # Rescale from model input size (e.g. 576x576) to original frame dimensions
+        x1 = max(0, min(w - 1, int(box[0] * scale_x)))
+        y1 = max(0, min(h - 1, int(box[1] * scale_y)))
+        x2 = max(0, min(w - 1, int(box[2] * scale_x)))
+        y2 = max(0, min(h - 1, int(box[3] * scale_y)))
 
-        cls_id = int(label) - 1
+        # Detection labels from postprocess are 0-indexed (0=aeroplane ... 14=person ... 19=tvmonitor)
+        cls_id = int(label)
         cls_name = VOC_CLASSES[cls_id] if 0 <= cls_id < len(VOC_CLASSES) else f"class_{label}"
         color = CLASS_BGR_COLORS[cls_id % len(CLASS_BGR_COLORS)]
 
@@ -259,14 +265,14 @@ def main():
             with torch.no_grad():
                 results = model.predict(
                     input_tensor,
-                    image_sizes=[(h_orig, w_orig)],
+                    image_sizes=[(args.image_size, args.image_size)],
                     score_threshold=0.035,
                     nms_threshold=args.nms_threshold,
                     centerness_power=0.0,
                 )
             dur = (time.time() - t0) * 1000
 
-            annotated, count = draw_detections(frame, results[0], args.threshold)
+            annotated, count = draw_detections(frame, results[0], args.threshold, model_size=args.image_size)
             annotated = draw_hud(annotated, 1000.0 / max(dur, 1e-4), dur, args.threshold, count, device_label, is_fused)
 
             out_dir = PROJECT_ROOT / "detections"
@@ -316,7 +322,7 @@ def main():
             with torch.no_grad():
                 results = model.predict(
                     input_tensor,
-                    image_sizes=[(h_orig, w_orig)],
+                    image_sizes=[(args.image_size, args.image_size)],
                     score_threshold=0.035,
                     nms_threshold=args.nms_threshold,
                     centerness_power=0.0,
@@ -331,7 +337,7 @@ def main():
             fps_smooth = 0.90 * fps_smooth + 0.10 * cur_fps
 
             # Render annotations and HUD
-            annotated_frame, det_count = draw_detections(frame, results[0], cur_thresh)
+            annotated_frame, det_count = draw_detections(frame, results[0], cur_thresh, model_size=args.image_size)
             annotated_frame = draw_hud(
                 annotated_frame,
                 fps=fps_smooth,

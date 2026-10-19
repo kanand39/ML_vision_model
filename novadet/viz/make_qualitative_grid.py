@@ -60,9 +60,11 @@ def hex_to_bgr(h):
     return (b, g, r)
 
 
-def annotate_image(img_bgr: np.ndarray, detections: dict, threshold: float = 0.35) -> np.ndarray:
+def annotate_image(img_bgr: np.ndarray, detections: dict, threshold: float = 0.35, model_size: int = 576) -> np.ndarray:
     annotated = img_bgr.copy()
     h, w, _ = annotated.shape
+    scale_x = w / float(model_size)
+    scale_y = h / float(model_size)
 
     boxes = detections["boxes"].cpu().numpy()
     scores = detections["scores"].cpu().numpy()
@@ -71,11 +73,12 @@ def annotate_image(img_bgr: np.ndarray, detections: dict, threshold: float = 0.3
     for box, score, label in zip(boxes, scores, labels):
         if score < threshold:
             continue
-        x1, y1, x2, y2 = map(int, box)
-        x1, y1 = max(0, x1), max(0, y1)
-        x2, y2 = min(w - 1, x2), min(h - 1, y2)
+        x1 = max(0, min(w - 1, int(box[0] * scale_x)))
+        y1 = max(0, min(h - 1, int(box[1] * scale_y)))
+        x2 = max(0, min(w - 1, int(box[2] * scale_x)))
+        y2 = max(0, min(h - 1, int(box[3] * scale_y)))
 
-        cls_id = int(label) - 1
+        cls_id = int(label)
         cls_name = VOC_CLASSES[cls_id] if 0 <= cls_id < len(VOC_CLASSES) else f"class_{label}"
         hex_c = COLOR_MAP.get(cls_name, "#38bdf8")
         bgr = hex_to_bgr(hex_c)
@@ -154,13 +157,13 @@ def generate_collage(output_path: str = "plots/qualitative_detections.png"):
         with torch.no_grad():
             results = model.predict(
                 input_tensor,
-                image_sizes=[(h_orig, w_orig)],
+                image_sizes=[(576, 576)],
                 score_threshold=0.035,
                 nms_threshold=0.5,
                 centerness_power=0.0,
             )
 
-        annotated_bgr = annotate_image(bgr, results[0], threshold=0.35)
+        annotated_bgr = annotate_image(bgr, results[0], threshold=0.35, model_size=576)
         annotated_rgb = cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)
 
         ax.imshow(annotated_rgb)
