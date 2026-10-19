@@ -2,62 +2,106 @@
 """
 NovaDet Evaluation Script.
 
-Standalone evaluation on the VOC validation set.
+Evaluates the champion NovaDet detector on Pascal VOC 2007 (test or val split).
 
 Usage:
-    python evaluate.py                           # Evaluate best model
-    python evaluate.py --checkpoint path/to/pt   # Evaluate specific checkpoint
+    python evaluate.py                        # Evaluate champion on VOC2007 val (dev set)
+    python evaluate.py --split test           # Evaluate champion on official VOC2007 test set (4,952 images)
+    python evaluate.py --checkpoint path.pt   # Evaluate a custom checkpoint
+    python evaluate.py --max-batches 20       # Fast sanity check on 20 batches
 """
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+PROJECT_ROOT = Path(__file__).parent
+sys.path.insert(0, str(PROJECT_ROOT))
 
-from config import CHECKPOINT_DIR, ModelConfig, get_device
+import torch
+from config import CHECKPOINT_DIR, get_device
 from novadet.model import NovaDet
-from novadet.data.dataloader import create_val_dataloader
+from novadet.data.dataloader import create_val_dataloader, create_test_dataloader
 from novadet.engine.evaluator import Evaluator
 
 
 def main():
-    parser = argparse.ArgumentParser(description='NovaDet Evaluation')
-    parser.add_argument('--checkpoint', type=str, default=None)
-    parser.add_argument('--image-size', type=int, default=512)
-    parser.add_argument('--batch-size', type=int, default=8)
-    parser.add_argument('--max-batches', type=int, default=None, help='Limit eval batches')
+    parser = argparse.ArgumentParser(description="NovaDet Evaluation")
+    parser.add_argument("--checkpoint", type=str, default=None, help="Path to checkpoint (.pt)")
+    parser.add_argument("--split", type=str, choices=["val", "test"], default="val", help="Dataset split: 'val' (dev, 2,510 img) or 'test' (official, 4,952 img)")
+    parser.add_argument("--image-size", type=int, default=576, help="Evaluation input resolution (default: 576)")
+    parser.add_argument("--batch-size", type=int, default=8, help="Batch size for evaluation")
+    parser.add_argument("--score-threshold", type=float, default=0.035, help="Confidence threshold before NMS")
+    parser.add_argument("--nms-threshold", type=float, default=0.5, help="IoU threshold for NMS")
+    parser.add_argument("--max-batches", type=int, default=None, help="Limit number of evaluation batches")
     args = parser.parse_args()
-    
-    device = get_device()
-    
+
+    device = torch.device(get_device())
+
     # Find checkpoint
     if args.checkpoint:
-        ckpt_path = args.checkpoint
+        ckpt_path = Path(args.checkpoint)
     else:
         best = Path(CHECKPOINT_DIR) / "novadet_best.pt"
         latest = Path(CHECKPOINT_DIR) / "novadet_latest.pt"
-        ckpt_path = str(best if best.exists() else latest)
-    
-    if not Path(ckpt_path).exists():
-        print(f"❌ No checkpoint found. Train the model first.")
+        ckpt_path = best if best.exists() else latest
+
+    if not ckpt_path.exists():
+        print(f"❌ No checkpoint found at {ckpt_path}. Train the model first.")
         return
-    
-    print(f"📂 Loading: {ckpt_path}")
-    model, checkpoint = NovaDet.load_checkpoint(ckpt_path, device=device)
-    
-    print("📦 Loading validation data...")
-    val_loader = create_val_dataloader(
-        image_size=args.image_size,
-        batch_size=args.batch_size,
+
+    print(f"\n{'='*65}")
+    print(f"🔍 NOVADET EVALUATION PROTOCOL")
+    print(f"Device: {device} | Checkpoint: {ckpt_path.name}")
+    print(f"Split: VOC2007 '{args.split}' | Image Size: {args.image_size}px | Batch Size: {args.batch_size}")
+    print(f"{'='*65}\n")
+
+    print(f"📂 Loading checkpoint: {ckpt_path}...")
+    model, checkpoint = NovaDet.load_checkpoint(str(ckpt_path), device=device)
+    model.eval()
+
+    print(f"📦 Loading VOC2007 '{args.split}' dataloader...")
+    if args.split == "test":
+        loader = create_test_dataloader(
+            image_size=args.image_size,
+            batch_size=args.batch_size,
+            num_workers=0,
+            keep_difficult=True,
+        )
+    else:
+        loader = create_val_dataloader(
+            image_size=args.image_size,
+            batch_size=args.batch_size,
+            num_workers=0,
+            year="2007",
+            image_set="val",
+            keep_difficult=True,
+        )
+
+    # Champion protocol: centerness_power=0.0 (pure class logits under TAL)
+    evaluator = Evaluator(
+        num_classes=20,
+        iou_threshold=0.5,
+        score_threshold=args.score_threshold,
+        nms_threshold=args.nms_threshold,
+        centerness_power=0.0,
+        device=device,
+        use_07_metric=True,
     )
-    
-    evaluator = Evaluator(num_classes=ModelConfig().num_classes, device=device)
-    results = evaluator.evaluate(model, val_loader, max_batches=args.max_batches)
-    
-    print(f"\n🎯 Final mAP@0.5: {results['mAP']:.4f}")
-    print(f"⚡ FPS: {results['fps']:.1f}")
+
+    t0 = time.time()
+    results = evaluator.evaluate(model, loader, max_batches=args.max_batches)
+    elapsed = time.time() - t0
+
+    print(f"\n{'='*65}")
+    print(f"🏁 EVALUATION SUMMARY ({args.split.upper()} SET)")
+    print(f"{'='*65}")
+    print(f"• Official VOC2007 11-point mAP:  {results['mAP_11point']:.4f}")
+    print(f"• Continuous Area mAP:            {results['mAP_continuous']:.4f}")
+    print(f"• Sustained Throughput:           {results['fps']:.2f} FPS ({results['total_images']} images in {elapsed:.1f}s)")
+    print(f"{'='*65}\n")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
