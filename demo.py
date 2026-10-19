@@ -224,18 +224,23 @@ def main():
     is_cam = args.source.isdigit()
     if is_cam:
         cam_idx = int(args.source)
-        print(f"📹 Opening camera stream {cam_idx} (e.g. Logitech Brio / FaceTime)...")
-        cap = cv2.VideoCapture(cam_idx)
-        if not cap.isOpened() and cam_idx != 0:
-            print(f"⚠️ Camera {cam_idx} could not be opened. Falling back to camera 0...")
-            cam_idx = 0
-            cap = cv2.VideoCapture(0)
+        print(f"📹 Connecting to camera stream {cam_idx}...")
+        cap = cv2.VideoCapture(cam_idx, cv2.CAP_AVFOUNDATION)
+        ret, test_frame = cap.read() if cap.isOpened() else (False, None)
 
-        if not cap.isOpened():
-            print("❌ Error: Unable to open any webcam. Please check macOS camera permissions.")
+        if not ret and cam_idx != 0:
+            print(f"⚠️ Camera {cam_idx} did not return video frames. Auto-switching to Camera 0...")
+            cap.release()
+            cam_idx = 0
+            cap = cv2.VideoCapture(0, cv2.CAP_AVFOUNDATION)
+            ret, test_frame = cap.read() if cap.isOpened() else (False, None)
+
+        if not ret or not cap.isOpened():
+            print("❌ Error: Unable to read video from webcam.")
+            print("💡 Tip: Ensure Terminal/VS Code has Camera access enabled in macOS: System Settings > Privacy & Security > Camera.")
             return
 
-        # Attempt to request smooth 720p / 1080p stream
+        print(f"✅ Camera {cam_idx} active and streaming at {test_frame.shape[1]}x{test_frame.shape[0]}!")
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
     else:
