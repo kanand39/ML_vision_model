@@ -44,6 +44,8 @@ def create_train_dataloader(
     data_dir: str = None,
     use_mosaic: bool = False,
     mosaic_prob: float = 0.5,
+    use_copy_paste: bool = False,
+    copy_paste_prob: float = 0.4,
     dataset_split: str = "2007_train",
 ) -> DataLoader:
     """
@@ -56,6 +58,8 @@ def create_train_dataloader(
         data_dir: Override data directory
         use_mosaic: Whether to use YOLO-style 4-image Mosaic augmentation
         mosaic_prob: Probability of applying Mosaic (default: 0.5)
+        use_copy_paste: Whether to inject targeted copy-paste crops of rare/lagging classes
+        copy_paste_prob: Probability of applying copy-paste (default: 0.4)
         dataset_split: '2007_train', '2007_trainval', or '0712_trainval' (standard benchmark)
     """
     transform = get_train_transform(image_size)
@@ -79,6 +83,14 @@ def create_train_dataloader(
     else:
         dataset = VOCDataset(year='2007', image_set='train', download=True, **kwargs)
     
+    if use_copy_paste:
+        from .copy_paste import CopyPasteDataset
+        dataset = CopyPasteDataset(
+            dataset=dataset,
+            paste_prob=copy_paste_prob,
+            image_size=image_size,
+        )
+
     if use_mosaic:
         dataset = MosaicDataset(
             dataset=dataset,

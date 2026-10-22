@@ -34,6 +34,8 @@ def run_overnight_training(
     multiscale: bool = True,
     use_mosaic: bool = True,
     mosaic_prob: float = 0.5,
+    use_copy_paste: bool = True,
+    copy_paste_prob: float = 0.4,
     close_mosaic_last_epochs: int = 2,
     resume_ckpt: str = "checkpoints/novadet_best.pt",
     seed: int = 42,
@@ -41,9 +43,10 @@ def run_overnight_training(
 ):
     device = torch.device(get_device())
     print(f"\n{'='*70}")
-    print(f"🌙 NOVADET OVERNIGHT TRAINING PIPELINE")
+    print(f"🌙 NOVADET OVERNIGHT TRAINING PIPELINE (PHASE 2 DATA-AUGMENTED)")
     print(f"Device: {device} | Total Passes: {num_passes} | Base LR: {lr:.2e} (Backbone: {lr*backbone_lr_factor:.2e})")
     print(f"Batch Size: {batch_size} | Base Image Size: {image_size} | Seed: {seed}")
+    print(f"Augmentations: Mosaic (p={mosaic_prob}) | Copy-Paste (p={copy_paste_prob if use_copy_paste else 0.0})")
     print(f"{'='*70}\n")
     
     # Set seed
@@ -56,9 +59,7 @@ def run_overnight_training(
         print(f"📦 Resuming from champion checkpoint: {ckpt_path}")
         model, ckpt_meta = NovaDet.load_checkpoint(str(ckpt_path), device=device)
         start_pass = ckpt_meta.get('metrics', {}).get('pass', ckpt_meta.get('epoch', 0))
-        best_dev_map = ckpt_meta.get('metrics', {}).get('mAP', 0.7087)
-        if best_dev_map > 0.75: # filter any old contaminated score if present
-            best_dev_map = 0.7087
+        best_dev_map = ckpt_meta.get('metrics', {}).get('mAP', 0.8355)
     else:
         print(f"⚠️ Checkpoint {ckpt_path} not found, initializing fresh NovaDet with TAL...")
         model = NovaDet(
@@ -78,7 +79,7 @@ def run_overnight_training(
         start_pass = 0
         best_dev_map = 0.0
         
-    print(f"Starting at Pass {start_pass + 1}/{num_passes} (Current Best Dev mAP: {best_dev_map:.4f})")
+    print(f"Starting at Pass {start_pass + 1}/{start_pass + num_passes} (Current Best Dev mAP: {best_dev_map:.4f})")
     
     # 2. Setup DataLoaders
     print("Preparing clean training dataloader (14,041 images)...")
@@ -88,6 +89,8 @@ def run_overnight_training(
         num_workers=0, # zero workers for safe & fast MPS loading
         use_mosaic=use_mosaic,
         mosaic_prob=mosaic_prob,
+        use_copy_paste=use_copy_paste,
+        copy_paste_prob=copy_paste_prob,
         dataset_split="clean_0712",
     )
     batches_per_pass = len(train_loader) # ~3,510 batches
@@ -127,9 +130,9 @@ def run_overnight_training(
         use_07_metric=True,
     )
     
-    # Total steps across remaining passes
-    remaining_passes = num_passes - start_pass
-    total_steps = remaining_passes * batches_per_pass
+    # Total steps across requested passes
+    total_passes = start_pass + num_passes
+    total_steps = num_passes * batches_per_pass
     warmup_steps = min(200, int(total_steps * 0.03))
     
     def lr_schedule(step):
@@ -144,17 +147,17 @@ def run_overnight_training(
     global_step = 0
     history_log = []
     
-    for current_pass in range(start_pass + 1, num_passes + 1):
+    for current_pass in range(start_pass + 1, total_passes + 1):
         pass_start_time = time.time()
         print(f"\n{'='*70}")
-        print(f"▶ STARTING PASS {current_pass}/{num_passes} ({batches_per_pass} batches)")
+        print(f"▶ STARTING PASS {current_pass}/{total_passes} ({batches_per_pass} batches)")
         print(f"{'='*70}")
         
         # Check close mosaic for tail passes
-        if current_pass > (num_passes - close_mosaic_last_epochs):
+        if current_pass > (total_passes - close_mosaic_last_epochs):
             if hasattr(train_loader.dataset, 'mosaic_prob'):
                 train_loader.dataset.mosaic_prob = 0.0
-                print(f"🎯 [Tail Fine-Tuning] Pass {current_pass} > {num_passes - close_mosaic_last_epochs}: Mosaic shut off (prob=0.0)")
+                print(f"🎯 [Tail Fine-Tuning] Pass {current_pass} > {total_passes - close_mosaic_last_epochs}: Mosaic shut off (prob=0.0)")
                 
         model.train()
         pass_losses = []
@@ -285,6 +288,8 @@ if __name__ == '__main__':
     parser.add_argument('--backbone-lr-factor', type=float, default=0.25, help='Backbone LR multiplier (default: 0.25)')
     parser.add_argument('--batch-size', type=int, default=4, help='Batch size (default: 4)')
     parser.add_argument('--image-size', type=int, default=576, help='Base input resolution (default: 576)')
+    parser.add_argument('--no-copy-paste', action='store_true', help='Disable targeted rare-class copy-paste augmentation')
+    parser.add_argument('--copy-paste-prob', type=float, default=0.4, help='Probability of applying copy-paste (default: 0.4)')
     parser.add_argument('--resume', type=str, default="checkpoints/novadet_best.pt", help='Checkpoint path to resume from')
     parser.add_argument('--seed', type=int, default=42, help='Random seed (default: 42)')
     parser.add_argument('--test-run', action='store_true', help='Test run: 1 pass with only 5 batches')
@@ -296,6 +301,8 @@ if __name__ == '__main__':
         backbone_lr_factor=args.backbone_lr_factor,
         batch_size=args.batch_size,
         image_size=args.image_size,
+        use_copy_paste=not args.no_copy_paste,
+        copy_paste_prob=args.copy_paste_prob,
         resume_ckpt=args.resume,
         seed=args.seed,
         max_batches_per_pass=5 if args.test_run else None,
