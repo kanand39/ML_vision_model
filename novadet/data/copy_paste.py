@@ -168,3 +168,7 @@ class CopyPasteDataset(Dataset):
             'labels': all_labels,
             'image_id': idx,
         }
+
+    def get_raw(self, idx: int) -> tuple[Image.Image, dict]:
+        """Delegate raw sample retrieval to underlying base dataset."""
+        return _get_raw_sample(self.dataset, idx)
