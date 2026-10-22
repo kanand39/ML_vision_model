@@ -194,6 +194,9 @@ class NovaDet(nn.Module):
         nms_threshold: float = 0.5,
         max_detections: int = 100,
         centerness_power: float = None,
+        nms_mode: str = "hard",
+        soft_nms_sigma: float = 0.5,
+        soft_nms_min_score: float = 0.001,
     ) -> list[dict[str, torch.Tensor]]:
         """
         Run inference and return post-processed detections.
@@ -205,6 +208,9 @@ class NovaDet(nn.Module):
             nms_threshold: NMS IoU threshold
             max_detections: Maximum detections per image
             centerness_power: Exponent for centerness weighting (default: 0.0 for TAL, 0.25 for baseline)
+            nms_mode: "hard", "soft_gaussian", or "soft_linear"
+            soft_nms_sigma: Variance parameter for gaussian soft-NMS
+            soft_nms_min_score: Minimum post-decay score cutoff for soft-NMS
         
         Returns:
             List of dicts per image with 'boxes', 'scores', 'labels'
@@ -229,6 +235,9 @@ class NovaDet(nn.Module):
             nms_threshold=nms_threshold,
             max_detections=max_detections,
             centerness_power=centerness_power,
+            nms_mode=nms_mode,
+            soft_nms_sigma=soft_nms_sigma,
+            soft_nms_min_score=soft_nms_min_score,
         )
         
         return results
