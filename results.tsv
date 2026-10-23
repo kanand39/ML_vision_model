@@ -180,3 +180,4 @@ experiment	commit	mAP	val_loss	fps	status	description
 178	9137d23	0.681271	0.443228	20.08	DISCARD	Exp 178: Clean 07+12 Mosaic Shutoff on TAL Champion (500 batches, full dev eval)
 179	9137d23	0.818825	0.253655	18.31	KEEP	Exp 179: 12-Pass Overnight Full Convergence on Clean 0712 Dataset (42k Batches, mAP: 0.8188)
 180	9137d23	0.835505	0.197034	20.05	KEEP	Exp 180: NovaDet-Slim Clean Overnight (14 Passes, Pruned USC+QALM, 0.8355 dev / 0.8405 test @ 20.1 FPS)
+181	bcfd2c2	0.833078	0.223876	19.65	DISCARD	Exp 181: Phase 2 Targeted Copy-Paste Fine-Tuning (Passes 15-20, dev 0.8331, baseline 0.8355 preserved)
