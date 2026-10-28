@@ -70,6 +70,7 @@ class NovaDet(nn.Module):
         use_res_upsample: bool = False,
         use_dfl: bool = False,
         reg_max: int = 16,
+        use_c2_bridge: bool = False,
     ):
         super().__init__()
         
@@ -101,6 +102,7 @@ class NovaDet(nn.Module):
         self.use_res_upsample = use_res_upsample
         self.use_dfl = use_dfl
         self.reg_max = reg_max
+        self.use_c2_bridge = use_c2_bridge
         
         # Backbone
         self.backbone = build_backbone(
@@ -109,8 +111,9 @@ class NovaDet(nn.Module):
             freeze_stages=freeze_backbone_stages,
         )
         
-        # FPN: C3-C5 → P3-P7 (with optional bottom-up PANet pathway)
+        # FPN: C3-C5 → P3-P7 (with optional bottom-up PANet pathway and C2 bridge)
         backbone_channels = self.backbone.get_out_channels()
+        c2_channels = getattr(self.backbone, 'OUT_CHANNELS', {}).get('C2', 256)
         self.fpn = FPN(
             in_channels_list=backbone_channels,
             out_channels=fpn_channels,
@@ -119,6 +122,8 @@ class NovaDet(nn.Module):
             use_sppf=use_sppf,
             use_bifpn_skips=use_bifpn_skips,
             use_res_upsample=use_res_upsample,
+            use_c2_bridge=use_c2_bridge,
+            c2_in_channels=c2_channels,
         )
         
         num_levels = self.fpn.get_num_levels()
@@ -293,6 +298,7 @@ class NovaDet(nn.Module):
             'use_res_upsample': getattr(self, 'use_res_upsample', False),
             'use_dfl': getattr(self, 'use_dfl', False),
             'reg_max': getattr(self, 'reg_max', 16),
+            'use_c2_bridge': getattr(self, 'use_c2_bridge', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -358,7 +364,9 @@ class NovaDet(nn.Module):
         has_dfl = any('dfl_integral' in k for k in checkpoint['model_state_dict'].keys())
         use_dfl = checkpoint.get('use_dfl', has_dfl)
         reg_max = checkpoint.get('reg_max', 16)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head, use_ctr_modulation=use_ctr_modulation, use_cross_task_highway=use_cross_task_highway, scale_gated_highway=scale_gated_highway, use_aniso_refine=use_aniso_refine, use_hierarchical_dense=use_hierarchical_dense, scale_gated_hierarchical=scale_gated_hierarchical, use_aniso_scale=use_aniso_scale, use_res_upsample=use_res_upsample, use_dfl=use_dfl, reg_max=reg_max)
+        has_c2_bridge = any('c2_bridge' in k for k in checkpoint['model_state_dict'].keys())
+        use_c2_bridge = checkpoint.get('use_c2_bridge', has_c2_bridge)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head, use_ctr_modulation=use_ctr_modulation, use_cross_task_highway=use_cross_task_highway, scale_gated_highway=scale_gated_highway, use_aniso_refine=use_aniso_refine, use_hierarchical_dense=use_hierarchical_dense, scale_gated_hierarchical=scale_gated_hierarchical, use_aniso_scale=use_aniso_scale, use_res_upsample=use_res_upsample, use_dfl=use_dfl, reg_max=reg_max, use_c2_bridge=use_c2_bridge)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:

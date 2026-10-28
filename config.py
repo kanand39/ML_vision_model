@@ -54,6 +54,7 @@ class ModelConfig:
     use_scale_aware: bool = False
     use_level_scales: bool = False
     use_struct_context: bool = False
+    use_c2_bridge: bool = False
 
 
 # ─── Training ────────────────────────────────────────────────────────────────
@@ -104,6 +105,8 @@ class TrainConfig:
     tal_topk: int = 13
     tal_alpha: float = 1.0
     tal_beta: float = 6.0
+    tal_scale_aware: bool = False
+    tal_beta_small: float = 3.5
     
     # Overlap Contention Resolution ('area' or 'centerness')
     overlap_criterion: str = 'area'

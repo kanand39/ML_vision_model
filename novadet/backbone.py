@@ -27,6 +27,7 @@ class ResNetBackbone(nn.Module):
     
     # Output channels at each feature level
     OUT_CHANNELS = {
+        'C2': 256,
         'C3': 512,
         'C4': 1024,
         'C5': 2048,
@@ -110,7 +111,7 @@ class ResNetBackbone(nn.Module):
         c4 = self.layer3(c3)
         c5 = self.layer4(c4)
         
-        return {'C3': c3, 'C4': c4, 'C5': c5}
+        return {'C2': c2, 'C3': c3, 'C4': c4, 'C5': c5}
     
     def get_out_channels(self) -> list[int]:
         """Return output channels for C3, C4, C5."""
@@ -165,6 +166,7 @@ class ConvNeXtBackbone(nn.Module):
         freeze_stages: Number of early stages to freeze (0-2, default: 1)
     """
     OUT_CHANNELS = {
+        'C2': 96,
         'C3': 192,
         'C4': 384,
         'C5': 768,
@@ -198,7 +200,7 @@ class ConvNeXtBackbone(nn.Module):
         c3 = self.stage2_3(c2)
         c4 = self.stage4_5(c3)
         c5 = self.stage6_7(c4)
-        return {'C3': c3, 'C4': c4, 'C5': c5}
+        return {'C2': c2, 'C3': c3, 'C4': c4, 'C5': c5}
 
     def get_out_channels(self) -> list[int]:
         return [self.OUT_CHANNELS['C3'], self.OUT_CHANNELS['C4'], self.OUT_CHANNELS['C5']]

@@ -347,12 +347,25 @@ class TaskAlignedAssigner:
     
     Computes alignment metric t = s^alpha * IoU^beta between model predictions
     and ground-truth boxes to dynamically align classification and localization.
+    Supports scale-aware alignment exponent to prevent small object assignment suppression.
     """
-    def __init__(self, topk: int = 13, alpha: float = 1.0, beta: float = 6.0, num_classes: int = 20):
+    def __init__(
+        self,
+        topk: int = 13,
+        alpha: float = 1.0,
+        beta: float = 6.0,
+        num_classes: int = 20,
+        use_scale_aware: bool = False,
+        beta_small: float = 3.5,
+        small_area_thresh: float = 4096.0,
+    ):
         self.topk = topk
         self.alpha = alpha
         self.beta = beta
         self.num_classes = num_classes
+        self.use_scale_aware = use_scale_aware
+        self.beta_small = beta_small
+        self.small_area_thresh = small_area_thresh
 
     def assign(
         self,
@@ -388,7 +401,14 @@ class TaskAlignedAssigner:
         cls_scores_gt = pred_scores[:, gt_class_idx]
 
         # 4. Alignment metric: t = s^alpha * IoU^beta
-        alignment_metric = (cls_scores_gt ** self.alpha) * (ious ** self.beta)
+        if self.use_scale_aware:
+            gt_w = (gt_boxes[:, 2] - gt_boxes[:, 0]).clamp(min=0)
+            gt_h = (gt_boxes[:, 3] - gt_boxes[:, 1]).clamp(min=0)
+            gt_areas = gt_w * gt_h
+            betas = torch.where(gt_areas < self.small_area_thresh, self.beta_small, self.beta)
+            alignment_metric = (cls_scores_gt ** self.alpha) * (ious ** betas.unsqueeze(0))
+        else:
+            alignment_metric = (cls_scores_gt ** self.alpha) * (ious ** self.beta)
         alignment_metric = alignment_metric * is_in_gt.float()
 
         # 5. Top-K selection per GT
@@ -527,6 +547,8 @@ class Trainer:
                 alpha=getattr(self.config, 'tal_alpha', 1.0),
                 beta=getattr(self.config, 'tal_beta', 6.0),
                 num_classes=ModelConfig().num_classes,
+                use_scale_aware=getattr(self.config, 'tal_scale_aware', False),
+                beta_small=getattr(self.config, 'tal_beta_small', 3.5),
             )
         elif getattr(self.config, 'use_atss', False):
             self.target_assigner = ATSSAssigner(

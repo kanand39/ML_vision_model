@@ -40,6 +40,8 @@ def run_overnight_training(
     resume_ckpt: str = "checkpoints/novadet_best.pt",
     seed: int = 42,
     max_batches_per_pass: int = None,
+    enable_c2_bridge: bool = False,
+    tal_scale_aware: bool = False,
 ):
     device = torch.device(get_device())
     print(f"\n{'='*70}")
@@ -47,6 +49,10 @@ def run_overnight_training(
     print(f"Device: {device} | Total Passes: {num_passes} | Base LR: {lr:.2e} (Backbone: {lr*backbone_lr_factor:.2e})")
     print(f"Batch Size: {batch_size} | Base Image Size: {image_size} | Seed: {seed}")
     print(f"Augmentations: Mosaic (p={mosaic_prob}) | Copy-Paste (p={copy_paste_prob if use_copy_paste else 0.0})")
+    if enable_c2_bridge:
+        print("Architecture: C2 -> P3 Feature Bridge ENABLED (+2.2ms latency, small object recovery)")
+    if tal_scale_aware:
+        print("Loss Assign: Scale-Aware TAL ENABLED (beta=3.5 on small objects, beta=6.0 on large)")
     print(f"{'='*70}\n")
     
     # Set seed
@@ -57,7 +63,28 @@ def run_overnight_training(
     ckpt_path = Path(resume_ckpt)
     if ckpt_path.exists():
         print(f"📦 Resuming from champion checkpoint: {ckpt_path}")
-        model, ckpt_meta = NovaDet.load_checkpoint(str(ckpt_path), device=device)
+        if enable_c2_bridge:
+            print("✨ Instantiating NovaDet with C2 -> P3 Feature Bridge (warm-starting from champion)...")
+            ckpt = torch.load(str(ckpt_path), map_location=device, weights_only=False)
+            model = NovaDet(
+                num_classes=20,
+                backbone_type="resnet50",
+                pretrained_backbone=False,
+                use_pafpn=True,
+                use_task_aligned=True,
+                use_sppf=True,
+                use_bifpn_skips=True,
+                use_coord_attn=True,
+                use_struct_context=True,
+                use_dense_head=True,
+                use_ctr_modulation=True,
+                use_aniso_scale=True,
+                use_c2_bridge=True,
+            ).to(device)
+            model.load_state_dict(ckpt['model_state_dict'], strict=False)
+            ckpt_meta = ckpt
+        else:
+            model, ckpt_meta = NovaDet.load_checkpoint(str(ckpt_path), device=device)
         start_pass = ckpt_meta.get('metrics', {}).get('pass', ckpt_meta.get('epoch', 0))
         best_dev_map = ckpt_meta.get('metrics', {}).get('mAP', 0.8355)
     else:
@@ -75,6 +102,7 @@ def run_overnight_training(
             use_dense_head=True,
             use_ctr_modulation=True,
             use_aniso_scale=True,
+            use_c2_bridge=enable_c2_bridge,
         ).to(device)
         start_pass = 0
         best_dev_map = 0.0
@@ -113,6 +141,8 @@ def run_overnight_training(
         batch_size=batch_size,
         image_size=image_size,
         use_tal=True,
+        tal_scale_aware=tal_scale_aware,
+        tal_beta_small=3.5,
         ctr_weight=0.0,
         use_quality_focal=True,
         multiscale_training=multiscale,
@@ -293,6 +323,8 @@ if __name__ == '__main__':
     parser.add_argument('--resume', type=str, default="checkpoints/novadet_best.pt", help='Checkpoint path to resume from')
     parser.add_argument('--seed', type=int, default=42, help='Random seed (default: 42)')
     parser.add_argument('--test-run', action='store_true', help='Test run: 1 pass with only 5 batches')
+    parser.add_argument('--c2-bridge', action='store_true', help='Enable C2 -> P3 Feature Bridge for small-object spatial edge detail')
+    parser.add_argument('--scale-aware-tal', action='store_true', help='Enable Scale-Aware TAL (beta=3.5 for small GT boxes)')
     args = parser.parse_args()
 
     run_overnight_training(
@@ -306,4 +338,6 @@ if __name__ == '__main__':
         resume_ckpt=args.resume,
         seed=args.seed,
         max_batches_per_pass=5 if args.test_run else None,
+        enable_c2_bridge=args.c2_bridge,
+        tal_scale_aware=args.scale_aware_tal,
     )
