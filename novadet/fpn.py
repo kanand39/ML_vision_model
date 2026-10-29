@@ -101,6 +101,11 @@ class FPN(nn.Module):
                 nn.GroupNorm(min(32, out_channels), out_channels),
                 nn.ReLU(inplace=True),
             )
+            # Semantic Spatial Gate: filters high-frequency background noise using P3 semantics
+            self.c2_gate = nn.Sequential(
+                nn.Conv2d(out_channels, 1, kernel_size=1),
+                nn.Sigmoid(),
+            )
             # Zero-initialized residual scale for seamless warm-start from trained checkpoints
             self.gamma_c2 = nn.Parameter(torch.zeros(1))
         
@@ -215,10 +220,11 @@ class FPN(nn.Module):
             for output_conv, lateral in zip(self.output_convs, laterals)
         ]
 
-        # C2 -> P3 Feature Bridge (shallow spatial detail injection into P3)
+        # C2 -> P3 Gated Feature Bridge (selective spatial detail injection into P3)
         if self.use_c2_bridge and 'C2' in features:
             c2_down = self.c2_bridge(features['C2'])
-            outputs[0] = outputs[0] + self.gamma_c2 * c2_down
+            spatial_gate = self.c2_gate(outputs[0])
+            outputs[0] = outputs[0] + self.gamma_c2 * (spatial_gate * c2_down)
         
         # Generate extra levels (P6, P7)
         last_feat = feature_list[-1]  # C5 for P6

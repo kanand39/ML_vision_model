@@ -42,6 +42,7 @@ def run_overnight_training(
     max_batches_per_pass: int = None,
     enable_c2_bridge: bool = False,
     tal_scale_aware: bool = False,
+    freeze_backbone_stages: int = 1,
 ):
     device = torch.device(get_device())
     print(f"\n{'='*70}")
@@ -80,6 +81,7 @@ def run_overnight_training(
                 use_ctr_modulation=True,
                 use_aniso_scale=True,
                 use_c2_bridge=True,
+                freeze_backbone_stages=freeze_backbone_stages,
             ).to(device)
             model.load_state_dict(ckpt['model_state_dict'], strict=False)
             ckpt_meta = ckpt
@@ -325,6 +327,7 @@ if __name__ == '__main__':
     parser.add_argument('--test-run', action='store_true', help='Test run: 1 pass with only 5 batches')
     parser.add_argument('--c2-bridge', action='store_true', help='Enable C2 -> P3 Feature Bridge for small-object spatial edge detail')
     parser.add_argument('--scale-aware-tal', action='store_true', help='Enable Scale-Aware TAL (beta=3.5 for small GT boxes)')
+    parser.add_argument('--freeze-backbone-stages', type=int, default=1, help='Number of backbone stages to freeze (0-2, default: 1)')
     args = parser.parse_args()
 
     run_overnight_training(
@@ -340,4 +343,5 @@ if __name__ == '__main__':
         max_batches_per_pass=5 if args.test_run else None,
         enable_c2_bridge=args.c2_bridge,
         tal_scale_aware=args.scale_aware_tal,
+        freeze_backbone_stages=args.freeze_backbone_stages,
     )
