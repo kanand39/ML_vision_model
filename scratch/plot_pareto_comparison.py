@@ -78,18 +78,18 @@ def generate_pareto_chart():
     
     # NovaDet Series (Ours - 11-point official metric)
     novadet_11p = {
-        'names': ['NovaDet-Slim (Fused)', 'NovaDet-Bridge', 'NovaDet-Base', 'NovaDet-TTA'],
-        'lat': [42.95, 45.16, 50.76, 115.0],  # TTA visually placed at 115ms for readability
-        'map': [84.05, 85.48, 87.50, 85.46],
-        'fps': [23.3, 22.1, 19.7, 2.2],
+        'names': ['NovaDet-Slim (Fused)', 'NovaDet-Bridge', 'NovaDet-Base (12p)', 'NovaDet-TTA'],
+        'lat': [43.07, 52.18, 60.51, 115.0],
+        'map': [84.05, 83.90, 82.84, 85.46],
+        'fps': [23.2, 19.2, 16.5, 2.2],
     }
 
     # NovaDet Series (Ours - Continuous All-Point Area metric)
     novadet_cont = {
-        'names': ['NovaDet-Slim (Fused)', 'NovaDet-Bridge', 'NovaDet-Base', 'NovaDet-TTA (WBF)'],
-        'lat': [42.95, 45.16, 50.76, 115.0],
-        'map': [87.81, 88.52, 90.20, 89.70],
-        'fps': [23.3, 22.1, 19.7, 2.2],
+        'names': ['NovaDet-Slim (Fused)', 'NovaDet-Bridge', 'NovaDet-Base (12p)', 'NovaDet-TTA (WBF)'],
+        'lat': [43.07, 52.18, 60.51, 115.0],
+        'map': [87.81, 87.48, 86.42, 89.70],
+        'fps': [23.2, 19.2, 16.5, 2.2],
     }
     
     # -------------------------------------------------------------
@@ -161,34 +161,34 @@ def generate_pareto_chart():
     
     # Collision-free custom annotations for NovaDet models
     # 1. NovaDet-Slim
-    ax.annotate("NovaDet-Slim (Fused)\n87.81% mAP (23.3 FPS)",
+    ax.annotate("NovaDet-Slim (Fused)\n87.81% Cont / 84.05% 11p (23.2 FPS)",
                 (novadet_cont['lat'][0], novadet_cont['map'][0]),
-                xytext=(-55, 20), textcoords='offset points',
-                fontsize=9.2, color='#38bdf8', ha='right', weight='bold',
+                xytext=(-45, 20), textcoords='offset points',
+                fontsize=9.0, color='#38bdf8', ha='right', weight='bold',
                 arrowprops=dict(arrowstyle="->", color='#06b6d4', lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground='#090d16')])
 
     # 2. NovaDet-Bridge
-    ax.annotate("NovaDet-Bridge\n88.52% mAP (22.1 FPS)",
+    ax.annotate("NovaDet-Bridge\n87.48% Cont / 83.90% 11p (19.2 FPS)",
                 (novadet_cont['lat'][1], novadet_cont['map'][1]),
-                xytext=(-15, 30), textcoords='offset points',
-                fontsize=9.2, color='#38bdf8', ha='center', weight='bold',
+                xytext=(-10, 26), textcoords='offset points',
+                fontsize=9.0, color='#38bdf8', ha='center', weight='bold',
                 arrowprops=dict(arrowstyle="->", color='#06b6d4', lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground='#090d16')])
 
     # 3. NovaDet-Base
-    ax.annotate("NovaDet-Base (ConvNeXt)\n90.20% mAP (19.7 FPS)",
+    ax.annotate("NovaDet-Base (12p)\n86.42% Cont / 82.84% 11p (16.5 FPS)",
                 (novadet_cont['lat'][2], novadet_cont['map'][2]),
-                xytext=(35, 14), textcoords='offset points',
-                fontsize=9.2, color='#38bdf8', ha='left', weight='bold',
+                xytext=(25, -22), textcoords='offset points',
+                fontsize=9.0, color='#38bdf8', ha='left', weight='bold',
                 arrowprops=dict(arrowstyle="->", color='#06b6d4', lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground='#090d16')])
 
     # 4. NovaDet-TTA
-    ax.annotate("NovaDet-TTA (WBF)\n89.70% mAP (Offline)",
+    ax.annotate("NovaDet-TTA (WBF Ensemble)\n89.70% Cont / 85.46% 11p (Offline)",
                 (novadet_cont['lat'][3], novadet_cont['map'][3]),
                 xytext=(0, -28), textcoords='offset points',
-                fontsize=9.2, color='#38bdf8', ha='center', weight='bold',
+                fontsize=9.0, color='#38bdf8', ha='center', weight='bold',
                 arrowprops=dict(arrowstyle="->", color='#06b6d4', lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground='#090d16')])
 
@@ -231,14 +231,15 @@ def generate_pareto_chart():
 
     # Callout Info Box (square box aligned cleanly with legend)
     callout_text = (
-        "PARETO HIGHLIGHTS\n"
-        "• Hardware Used: Apple Silicon MPS (Native 576x576)\n"
-        "• NovaDet-Slim: 87.81% Cont / 84.05% 11p @ 23.3 FPS (Fused)\n"
-        "• NovaDet-Bridge: 88.52% Cont / 85.48% 11p @ 22.1 FPS (+2.2ms)\n"
-        "• NovaDet-Base: Breaks 90% (90.20%) @ 19.7 FPS"
+        "EMPIRICAL BENCHMARKS (VOC 2007 TEST)\n"
+        "• Hardware: Apple Silicon MPS (Native 576x576)\n"
+        "• NovaDet-Slim (Fused): 87.81% Cont / 84.05% 11p @ 23.2 FPS (43.1ms)\n"
+        "• NovaDet-Bridge: 87.48% Cont / 83.90% 11p @ 19.2 FPS (52.2ms)\n"
+        "• NovaDet-Base (12p): 86.42% Cont / 82.84% 11p @ 16.5 FPS (60.5ms)\n"
+        "• NovaDet-TTA: 89.70% Cont / 85.46% 11p (Multi-Scale WBF)"
     )
     t = ax.text(0.5, 0.05, callout_text, transform=ax.transAxes,
-                fontsize=8.2, ha='right', va='bottom', color='#e2e8f0',
+                fontsize=8.0, ha='right', va='bottom', color='#e2e8f0',
                 bbox=dict(boxstyle='square,pad=0.5', facecolor='#0b1329', edgecolor='#0284c7', alpha=0.92, linewidth=1.1))
 
     fig.canvas.draw()

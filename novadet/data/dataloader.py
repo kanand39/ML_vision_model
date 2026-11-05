@@ -46,6 +46,9 @@ def create_train_dataloader(
     mosaic_prob: float = 0.5,
     use_copy_paste: bool = False,
     copy_paste_prob: float = 0.4,
+    use_repeat_factor_sampler: bool = False,
+    rfs_threshold: float = 0.10,
+    seed: int = 42,
     dataset_split: str = "2007_train",
 ) -> DataLoader:
     """
@@ -60,6 +63,9 @@ def create_train_dataloader(
         mosaic_prob: Probability of applying Mosaic (default: 0.5)
         use_copy_paste: Whether to inject targeted copy-paste crops of rare/lagging classes
         copy_paste_prob: Probability of applying copy-paste (default: 0.4)
+        use_repeat_factor_sampler: Whether to oversample rare classes via LVIS RepeatFactorSampler
+        rfs_threshold: Category frequency threshold t for RepeatFactorSampler (default: 0.10)
+        seed: Random seed for sampler reproducibility
         dataset_split: '2007_train', '2007_trainval', or '0712_trainval' (standard benchmark)
     """
     transform = get_train_transform(image_size)
@@ -82,6 +88,11 @@ def create_train_dataloader(
         dataset = VOCDataset(year='2007', image_set='trainval', download=True, **kwargs)
     else:
         dataset = VOCDataset(year='2007', image_set='train', download=True, **kwargs)
+
+    sampler = None
+    if use_repeat_factor_sampler:
+        from .samplers import RepeatFactorSampler
+        sampler = RepeatFactorSampler(dataset=dataset, threshold=rfs_threshold, seed=seed)
     
     if use_copy_paste:
         from .copy_paste import CopyPasteDataset
@@ -101,7 +112,8 @@ def create_train_dataloader(
     return DataLoader(
         dataset,
         batch_size=batch_size,
-        shuffle=True,
+        shuffle=(sampler is None),
+        sampler=sampler,
         num_workers=num_workers,
         collate_fn=detection_collate,
         drop_last=True,

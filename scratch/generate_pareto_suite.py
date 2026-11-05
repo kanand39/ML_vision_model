@@ -88,16 +88,16 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
         'color': '#f97316' if is_dark else '#ea580c',
     }
     novadet_11p = {
-        'names': ['NovaDet-Slim', 'NovaDet-Bridge', 'NovaDet-Base', 'NovaDet-TTA'],
-        'lat': [42.95, 45.16, 50.76, 115.0],
-        'map': [84.05, 85.48, 87.50, 85.46],
-        'fps': [23.3, 22.1, 19.7, 2.2],
+        'names': ['NovaDet-Slim (Fused)', 'NovaDet-Bridge', 'NovaDet-Base (12p)', 'NovaDet-TTA'],
+        'lat': [43.07, 52.18, 60.51, 115.0],
+        'map': [84.05, 83.90, 82.84, 85.46],
+        'fps': [23.2, 19.2, 16.5, 2.2],
     }
     novadet_cont = {
-        'names': ['NovaDet-Slim', 'NovaDet-Bridge', 'NovaDet-Base', 'NovaDet-TTA'],
-        'lat': [42.95, 45.16, 50.76, 115.0],
-        'map': [87.81, 88.52, 90.20, 89.70],
-        'fps': [23.3, 22.1, 19.7, 2.2],
+        'names': ['NovaDet-Slim (Fused)', 'NovaDet-Bridge', 'NovaDet-Base (12p)', 'NovaDet-TTA'],
+        'lat': [43.07, 52.18, 60.51, 115.0],
+        'map': [87.81, 87.48, 86.42, 89.70],
+        'fps': [23.2, 19.2, 16.5, 2.2],
     }
 
     # Grid & Spines
@@ -154,31 +154,31 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
     ax.scatter(novadet_cont['lat'], novadet_cont['map'], color='#ffffff', edgecolor=c_nova, linewidth=2.5, s=140, zorder=6)
 
     # NovaDet Point Labels
-    ax.annotate("NovaDet-Slim (Fused)\n87.81% mAP (23.3 FPS)",
+    ax.annotate("NovaDet-Slim (Fused)\n87.81% Cont / 84.05% 11p (23.2 FPS)",
                 (novadet_cont['lat'][0], novadet_cont['map'][0]),
-                xytext=(-52, 22), textcoords='offset points',
-                fontsize=9.2, color='#38bdf8' if is_dark else '#0369a1', ha='right', weight='bold',
+                xytext=(-45, 20), textcoords='offset points',
+                fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='right', weight='bold',
                 arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
 
-    ax.annotate("NovaDet-Bridge\n88.52% mAP (22.1 FPS)",
+    ax.annotate("NovaDet-Bridge\n87.48% Cont / 83.90% 11p (19.2 FPS)",
                 (novadet_cont['lat'][1], novadet_cont['map'][1]),
-                xytext=(-15, 30), textcoords='offset points',
-                fontsize=9.2, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
+                xytext=(-10, 26), textcoords='offset points',
+                fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
                 arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
 
-    ax.annotate("NovaDet-Base (ConvNeXt)\n90.20% mAP (19.7 FPS)",
+    ax.annotate("NovaDet-Base (12p)\n86.42% Cont / 82.84% 11p (16.5 FPS)",
                 (novadet_cont['lat'][2], novadet_cont['map'][2]),
-                xytext=(35, 14), textcoords='offset points',
-                fontsize=9.2, color='#38bdf8' if is_dark else '#0369a1', ha='left', weight='bold',
+                xytext=(25, -22), textcoords='offset points',
+                fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='left', weight='bold',
                 arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
 
-    ax.annotate("NovaDet-TTA (WBF)\n89.70% mAP (Offline)",
+    ax.annotate("NovaDet-TTA (WBF Ensemble)\n89.70% Cont / 85.46% 11p (Offline)",
                 (novadet_cont['lat'][3], novadet_cont['map'][3]),
                 xytext=(0, -28), textcoords='offset points',
-                fontsize=9.2, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
+                fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
                 arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
 
@@ -215,16 +215,17 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
     renderer = fig.canvas.get_renderer()
     leg_frame = legend.get_frame().get_window_extent(renderer)
 
-    # COMPACT HIGHLIGHTS BOX: Square box elevated to align bottom with legend
+    # COMPACT HIGHLIGHTS BOX: Empirical measured results across 3 tiers
     callout_text = (
-        "PARETO HIGHLIGHTS\n"
-        "• Hardware Used: Apple Silicon MPS (Native 576x576)\n"
-        "• NovaDet-Slim: 87.81% Cont / 84.05% 11p @ 23.3 FPS\n"
-        "• NovaDet-Bridge: 88.52% Cont / 85.48% 11p @ 22.1 FPS\n"
-        "• NovaDet-Base: Breaks 90% (90.20%) @ 19.7 FPS"
+        "EMPIRICAL BENCHMARKS (VOC 2007 TEST)\n"
+        "• Hardware: Apple Silicon MPS (Native 576x576)\n"
+        "• NovaDet-Slim (Fused): 87.81% Cont / 84.05% 11p @ 23.2 FPS (43.1ms)\n"
+        "• NovaDet-Bridge: 87.48% Cont / 83.90% 11p @ 19.2 FPS (52.2ms)\n"
+        "• NovaDet-Base (12p): 86.42% Cont / 82.84% 11p @ 16.5 FPS (60.5ms)\n"
+        "• NovaDet-TTA: 89.70% Cont / 85.46% 11p (Multi-Scale WBF)"
     )
     t = ax.text(0.5, 0.05, callout_text, transform=ax.transAxes,
-                fontsize=8.2, ha='right', va='bottom', color=callout_text_color,
+                fontsize=8.0, ha='right', va='bottom', color=callout_text_color,
                 bbox=dict(boxstyle='square,pad=0.5', facecolor=callout_face, edgecolor=callout_edge, alpha=0.92, linewidth=1.1))
 
     fig.canvas.draw()

@@ -21,37 +21,61 @@ import torch
 import torch.nn.functional as F
 from novadet.model import NovaDet
 from novadet.data.dataloader import create_train_dataloader, create_val_dataloader
-from novadet.engine.trainer import Trainer, TaskAlignedAssigner, generate_points, decode_boxes, compute_iou_boxes
+from novadet.engine.trainer import (
+    Trainer,
+    ModelEMA,
+    TaskAlignedAssigner,
+    generate_points,
+    decode_boxes,
+    compute_iou_boxes,
+)
 from novadet.engine.evaluator import Evaluator
 from config import TrainConfig, ModelConfig, get_device, CHECKPOINT_DIR
 
 def run_overnight_training(
-    num_passes: int = 12,
-    lr: float = 4e-5,
+    num_passes: int = 8,
+    lr: float = 3e-5,
     backbone_lr_factor: float = 0.25,
     batch_size: int = 4,
     image_size: int = 576,
     multiscale: bool = True,
     use_mosaic: bool = True,
-    mosaic_prob: float = 0.5,
-    use_copy_paste: bool = True,
+    mosaic_prob: float = 0.4,
+    use_copy_paste: bool = False,
     copy_paste_prob: float = 0.4,
+    use_repeat_factor_sampler: bool = True,
+    rfs_threshold: float = 0.10,
+    use_ema: bool = True,
+    ema_decay: float = 0.9998,
     close_mosaic_last_epochs: int = 2,
     resume_ckpt: str = "checkpoints/novadet_best.pt",
     seed: int = 42,
     max_batches_per_pass: int = None,
     enable_c2_bridge: bool = False,
+    use_struct_context: bool = False,
+    use_ctr_modulation: bool = False,
     tal_scale_aware: bool = False,
     freeze_backbone_stages: int = 1,
+    backbone_type: str = "resnet50",
+    init_head_from: str = None,
 ):
     device = torch.device(get_device())
+    ckpt_prefix = "novadet_base" if backbone_type == "convnext_tiny" else "novadet"
     print(f"\n{'='*70}")
-    print(f"🌙 NOVADET OVERNIGHT TRAINING PIPELINE (PHASE 2 DATA-AUGMENTED)")
+    print(f"🌙 NOVADET OVERNIGHT TRAINING PIPELINE (SLIM + RFS + EMA)")
     print(f"Device: {device} | Total Passes: {num_passes} | Base LR: {lr:.2e} (Backbone: {lr*backbone_lr_factor:.2e})")
+    print(f"Backbone: {backbone_type} (freeze_stages={freeze_backbone_stages}) | Ckpt Prefix: {ckpt_prefix}")
     print(f"Batch Size: {batch_size} | Base Image Size: {image_size} | Seed: {seed}")
-    print(f"Augmentations: Mosaic (p={mosaic_prob}) | Copy-Paste (p={copy_paste_prob if use_copy_paste else 0.0})")
-    if enable_c2_bridge:
-        print("Architecture: C2 -> P3 Feature Bridge ENABLED (+2.2ms latency, small object recovery)")
+    print(
+        f"Data: Mosaic (p={mosaic_prob if use_mosaic else 0.0}) | "
+        f"RFS (enabled={use_repeat_factor_sampler}, t={rfs_threshold}) | "
+        f"Copy-Paste (p={copy_paste_prob if use_copy_paste else 0.0}) | "
+        f"EMA (enabled={use_ema}, decay={ema_decay})"
+    )
+    print(
+        f"Arch Flags: struct_context={use_struct_context} | "
+        f"ctr_modulation={use_ctr_modulation} | c2_bridge={enable_c2_bridge}"
+    )
     if tal_scale_aware:
         print("Loss Assign: Scale-Aware TAL ENABLED (beta=3.5 on small objects, beta=6.0 on large)")
     print(f"{'='*70}\n")
@@ -61,58 +85,92 @@ def run_overnight_training(
     random.seed(seed)
     
     # 1. Load Model
-    ckpt_path = Path(resume_ckpt)
-    if ckpt_path.exists():
-        print(f"📦 Resuming from champion checkpoint: {ckpt_path}")
-        if enable_c2_bridge:
-            print("✨ Instantiating NovaDet with C2 -> P3 Feature Bridge (warm-starting from champion)...")
-            ckpt = torch.load(str(ckpt_path), map_location=device, weights_only=False)
+    ckpt_path = Path(resume_ckpt) if resume_ckpt else None
+    if ckpt_path and ckpt_path.exists():
+        print(f"📦 Resuming/initializing from checkpoint: {ckpt_path}")
+        ckpt = torch.load(str(ckpt_path), map_location=device, weights_only=False)
+        ckpt_backbone = ckpt.get('backbone_type', 'resnet50')
+        
+        if ckpt_backbone == backbone_type:
+            # Same backbone architecture
+            if enable_c2_bridge and not ckpt.get('use_c2_bridge', False):
+                print(f"✨ Instantiating NovaDet ({backbone_type}) with C2 -> P3 Feature Bridge (warm-starting from champion)...")
+                model = NovaDet(
+                    num_classes=20,
+                    backbone_type=backbone_type,
+                    pretrained_backbone=False,
+                    use_pafpn=True,
+                    use_task_aligned=True,
+                    use_sppf=True,
+                    use_bifpn_skips=True,
+                    use_coord_attn=True,
+                    use_struct_context=use_struct_context,
+                    use_dense_head=True,
+                    use_ctr_modulation=use_ctr_modulation,
+                    use_aniso_scale=True,
+                    use_c2_bridge=True,
+                    freeze_backbone_stages=freeze_backbone_stages,
+                ).to(device)
+                model.load_state_dict(ckpt['model_state_dict'], strict=False)
+                ckpt_meta = ckpt
+            else:
+                model, ckpt_meta = NovaDet.load_checkpoint(str(ckpt_path), device=device)
+                if freeze_backbone_stages == 0:
+                    for p in model.backbone.parameters():
+                        p.requires_grad = True
+                    print("🔓 Unfroze all backbone stages for end-to-end precision adaptation.")
+            start_pass = ckpt_meta.get('metrics', {}).get('pass', ckpt_meta.get('epoch', 0))
+            best_dev_map = ckpt_meta.get('metrics', {}).get('mAP', 0.8300 if backbone_type == 'convnext_tiny' else 0.8355)
+        else:
+            # Cross-backbone transfer (e.g., resnet50 -> convnext_tiny)
+            print(f"🔄 Cross-backbone initialization: from {ckpt_backbone} to {backbone_type}...")
             model = NovaDet(
                 num_classes=20,
-                backbone_type="resnet50",
-                pretrained_backbone=False,
+                backbone_type=backbone_type,
+                pretrained_backbone=True,
                 use_pafpn=True,
                 use_task_aligned=True,
                 use_sppf=True,
                 use_bifpn_skips=True,
                 use_coord_attn=True,
-                use_struct_context=True,
+                use_struct_context=use_struct_context,
                 use_dense_head=True,
-                use_ctr_modulation=True,
+                use_ctr_modulation=use_ctr_modulation,
                 use_aniso_scale=True,
-                use_c2_bridge=True,
+                use_c2_bridge=enable_c2_bridge,
                 freeze_backbone_stages=freeze_backbone_stages,
             ).to(device)
-            model.load_state_dict(ckpt['model_state_dict'], strict=False)
-            ckpt_meta = ckpt
-        else:
-            model, ckpt_meta = NovaDet.load_checkpoint(str(ckpt_path), device=device)
-        start_pass = ckpt_meta.get('metrics', {}).get('pass', ckpt_meta.get('epoch', 0))
-        best_dev_map = ckpt_meta.get('metrics', {}).get('mAP', 0.8355)
+            model.load_head_from_checkpoint(str(ckpt_path))
+            start_pass = 0
+            best_dev_map = 0.0
     else:
-        print(f"⚠️ Checkpoint {ckpt_path} not found, initializing fresh NovaDet with TAL...")
+        print(f"⚠️ Initializing fresh NovaDet with backbone {backbone_type}...")
         model = NovaDet(
             num_classes=20,
-            backbone_type="resnet50",
+            backbone_type=backbone_type,
             pretrained_backbone=True,
             use_pafpn=True,
             use_task_aligned=True,
             use_sppf=True,
             use_bifpn_skips=True,
             use_coord_attn=True,
-            use_struct_context=True,
+            use_struct_context=use_struct_context,
             use_dense_head=True,
-            use_ctr_modulation=True,
+            use_ctr_modulation=use_ctr_modulation,
             use_aniso_scale=True,
             use_c2_bridge=enable_c2_bridge,
+            freeze_backbone_stages=freeze_backbone_stages,
         ).to(device)
+        if init_head_from and Path(init_head_from).exists():
+            print(f"Transferred neck/head weights from {init_head_from}...")
+            model.load_head_from_checkpoint(init_head_from)
         start_pass = 0
         best_dev_map = 0.0
         
     print(f"Starting at Pass {start_pass + 1}/{start_pass + num_passes} (Current Best Dev mAP: {best_dev_map:.4f})")
     
     # 2. Setup DataLoaders
-    print("Preparing clean training dataloader (14,041 images)...")
+    print("Preparing clean training dataloader (14,041 base images)...")
     train_loader = create_train_dataloader(
         image_size=image_size,
         batch_size=batch_size,
@@ -121,10 +179,13 @@ def run_overnight_training(
         mosaic_prob=mosaic_prob,
         use_copy_paste=use_copy_paste,
         copy_paste_prob=copy_paste_prob,
+        use_repeat_factor_sampler=use_repeat_factor_sampler,
+        rfs_threshold=rfs_threshold,
+        seed=seed,
         dataset_split="clean_0712",
     )
-    batches_per_pass = len(train_loader) # ~3,510 batches
-    print(f"Clean train loader: {len(train_loader.dataset)} images across {batches_per_pass} batches")
+    batches_per_pass = len(train_loader)
+    print(f"Clean train loader: {len(train_loader.dataset)} base images across {batches_per_pass} sampled batches")
     
     print("Preparing clean dev dataloader (2,510 images)...")
     val_loader = create_val_dataloader(
@@ -150,6 +211,7 @@ def run_overnight_training(
         multiscale_training=multiscale,
     )
     trainer = Trainer(model=model, train_config=train_cfg, device=device)
+    ema = ModelEMA(model, decay=ema_decay) if use_ema else None
     
     # Evaluator for dev set
     evaluator = Evaluator(
@@ -172,12 +234,19 @@ def run_overnight_training(
             return float(step + 1) / float(warmup_steps)
         progress = float(step - warmup_steps) / float(max(1, total_steps - warmup_steps))
         progress = min(progress, 1.0)
-        return 0.10 + 0.90 * 0.5 * (1.0 + math.cos(math.pi * progress))
+        return 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * progress))
         
     trainer.scheduler = torch.optim.lr_scheduler.LambdaLR(trainer.optimizer, lr_schedule)
     
     global_step = 0
+    history_file = f"{ckpt_prefix}_training_history.json" if ckpt_prefix != "novadet" else "overnight_training_history.json"
     history_log = []
+    if Path(history_file).exists():
+        try:
+            with open(history_file, "r") as f:
+                history_log = json.load(f)
+        except Exception:
+            history_log = []
     
     for current_pass in range(start_pass + 1, total_passes + 1):
         pass_start_time = time.time()
@@ -196,7 +265,6 @@ def run_overnight_training(
         last_log_time = time.time()
         
         for batch_idx, (images, targets) in enumerate(train_loader):
-            step_start = time.time()
             images = images.to(device)
             
             # Multi-scale training jitter: randomly sample resolution every 8 batches
@@ -252,6 +320,8 @@ def run_overnight_training(
             torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0)
             trainer.optimizer.step()
             trainer.scheduler.step()
+            if ema is not None:
+                ema.update(model)
             
             global_step += 1
             loss_val = total_batch_loss.item()
@@ -272,39 +342,63 @@ def run_overnight_training(
         avg_pass_loss = sum(pass_losses) / len(pass_losses)
         print(f"\n🏁 Finished Pass {current_pass} in {pass_duration/60:.1f} min (Avg Loss: {avg_pass_loss:.4f})")
         
-        # Save per-pass checkpoint
-        pass_ckpt_path = CHECKPOINT_DIR / f"novadet_pass_{current_pass}.pt"
-        model.save_checkpoint(str(pass_ckpt_path), metrics={'pass': current_pass, 'loss': avg_pass_loss})
-        
-        # Evaluate clean dev set
+        # Evaluate clean dev set (both raw and EMA if enabled)
         print(f"\n📊 Evaluating Clean Dev Set (VOC2007 val, 2,510 images)...")
         model.eval()
         t_eval = time.time()
         dev_res = evaluator.evaluate(model, val_loader, max_batches=2 if max_batches_per_pass else None)
         eval_time = time.time() - t_eval
-        dev_map = dev_res['mAP_11point']
-        dev_cont = dev_res['mAP_continuous']
-        print(f"⭐ Pass {current_pass} Results: Dev 11-point mAP = {dev_map:.4f} (Cont: {dev_cont:.4f}) | FPS = {dev_res['fps']:.2f} ({eval_time:.1f}s)")
-        
-        is_new_best = dev_map > best_dev_map
-        if is_new_best:
-            best_dev_map = dev_map
-            best_ckpt = CHECKPOINT_DIR / "novadet_best.pt"
-            model.save_checkpoint(str(best_ckpt), metrics={'mAP': dev_map, 'epoch': current_pass, 'pass': current_pass, 'val_loss': avg_pass_loss})
-            print(f"🏆 NEW CHAMPION CHECKPOINT SAVED: {best_dev_map:.4f} mAP -> {best_ckpt}")
+        raw_map = dev_res['mAP_11point']
+        raw_cont = dev_res['mAP_continuous']
+        print(f"⭐ Pass {current_pass} [Raw] Dev 11-point mAP = {raw_map:.4f} (Cont: {raw_cont:.4f}) | FPS = {dev_res['fps']:.2f} ({eval_time:.1f}s)")
+
+        eval_model_to_save = model
+        dev_map = raw_map
+        dev_cont = raw_cont
+        ema_map = None
+        if ema is not None:
+            ema_res = evaluator.evaluate(ema.ema, val_loader, max_batches=2 if max_batches_per_pass else None)
+            ema_map = ema_res['mAP_11point']
+            ema_cont = ema_res['mAP_continuous']
+            print(f"⭐ Pass {current_pass} [EMA] Dev 11-point mAP = {ema_map:.4f} (Cont: {ema_cont:.4f})")
+            if ema_map >= raw_map:
+                eval_model_to_save = ema.ema
+                dev_map = ema_map
+                dev_cont = ema_cont
+
+        # Save per-pass and champion checkpoints only on full passes (never on --test-run)
+        is_new_best = (max_batches_per_pass is None) and (dev_map > best_dev_map)
+        if max_batches_per_pass is None:
+            pass_ckpt_path = CHECKPOINT_DIR / f"{ckpt_prefix}_pass_{current_pass}.pt"
+            eval_model_to_save.save_checkpoint(
+                str(pass_ckpt_path),
+                metrics={'pass': current_pass, 'loss': avg_pass_loss, 'mAP': dev_map, 'raw_mAP': raw_map, 'ema_mAP': ema_map},
+            )
+            if is_new_best:
+                best_dev_map = dev_map
+                best_ckpt = CHECKPOINT_DIR / f"{ckpt_prefix}_best.pt"
+                eval_model_to_save.save_checkpoint(
+                    str(best_ckpt),
+                    metrics={'mAP': dev_map, 'epoch': current_pass, 'pass': current_pass, 'val_loss': avg_pass_loss},
+                )
+                print(f"🏆 NEW CHAMPION CHECKPOINT SAVED: {best_dev_map:.4f} mAP -> {best_ckpt}")
             
         history_entry = {
             'pass': current_pass,
             'avg_loss': avg_pass_loss,
             'dev_mAP_11point': dev_map,
+            'dev_mAP_raw': raw_map,
+            'dev_mAP_ema': ema_map,
             'dev_mAP_continuous': dev_cont,
             'fps': dev_res['fps'],
             'pass_duration_min': pass_duration / 60,
             'is_best': is_new_best,
         }
-        history_log.append(history_entry)
-        with open("overnight_training_history.json", "w") as f:
-            json.dump(history_log, f, indent=2)
+        if max_batches_per_pass is None:
+            history_file = f"{ckpt_prefix}_training_history.json" if ckpt_prefix != "novadet" else "overnight_training_history.json"
+            history_log.append(history_entry)
+            with open(history_file, "w") as f:
+                json.dump(history_log, f, indent=2)
             
         if device.type == 'mps':
             torch.mps.empty_cache()
@@ -315,19 +409,27 @@ def run_overnight_training(
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description="NovaDet Overnight Training Pipeline")
-    parser.add_argument('--passes', type=int, default=12, help='Number of full passes over dataset (default: 12)')
-    parser.add_argument('--lr', type=float, default=4e-5, help='Base learning rate (default: 4e-5)')
+    parser.add_argument('--passes', type=int, default=8, help='Number of full passes over dataset (default: 8)')
+    parser.add_argument('--lr', type=float, default=3e-5, help='Base learning rate (default: 3e-5)')
     parser.add_argument('--backbone-lr-factor', type=float, default=0.25, help='Backbone LR multiplier (default: 0.25)')
     parser.add_argument('--batch-size', type=int, default=4, help='Batch size (default: 4)')
     parser.add_argument('--image-size', type=int, default=576, help='Base input resolution (default: 576)')
-    parser.add_argument('--no-copy-paste', action='store_true', help='Disable targeted rare-class copy-paste augmentation')
+    parser.add_argument('--use-copy-paste', action='store_true', help='Enable occlusion-safe rare-class copy-paste')
     parser.add_argument('--copy-paste-prob', type=float, default=0.4, help='Probability of applying copy-paste (default: 0.4)')
+    parser.add_argument('--no-rfs', action='store_true', help='Disable LVIS Repeat-Factor Sampling')
+    parser.add_argument('--rfs-threshold', type=float, default=0.10, help='Repeat-Factor Sampler threshold t (default: 0.10)')
+    parser.add_argument('--no-ema', action='store_true', help='Disable ModelEMA weight averaging')
+    parser.add_argument('--ema-decay', type=float, default=0.9998, help='ModelEMA decay factor (default: 0.9998)')
     parser.add_argument('--resume', type=str, default="checkpoints/novadet_best.pt", help='Checkpoint path to resume from')
     parser.add_argument('--seed', type=int, default=42, help='Random seed (default: 42)')
     parser.add_argument('--test-run', action='store_true', help='Test run: 1 pass with only 5 batches')
-    parser.add_argument('--c2-bridge', action='store_true', help='Enable C2 -> P3 Feature Bridge for small-object spatial edge detail')
+    parser.add_argument('--c2-bridge', action='store_true', help='Enable C2 -> P3 Feature Bridge')
+    parser.add_argument('--struct-context', action='store_true', help='Enable UnifiedStructuralContext')
+    parser.add_argument('--ctr-modulation', action='store_true', help='Enable CenternessLogitModulator')
     parser.add_argument('--scale-aware-tal', action='store_true', help='Enable Scale-Aware TAL (beta=3.5 for small GT boxes)')
     parser.add_argument('--freeze-backbone-stages', type=int, default=1, help='Number of backbone stages to freeze (0-2, default: 1)')
+    parser.add_argument('--backbone', type=str, default='resnet50', choices=['resnet50', 'convnext_tiny'], help='Backbone architecture (default: resnet50)')
+    parser.add_argument('--init-head-from', type=str, default=None, help='Transfer neck/head weights from specified checkpoint')
     args = parser.parse_args()
 
     run_overnight_training(
@@ -336,12 +438,20 @@ if __name__ == '__main__':
         backbone_lr_factor=args.backbone_lr_factor,
         batch_size=args.batch_size,
         image_size=args.image_size,
-        use_copy_paste=not args.no_copy_paste,
+        use_copy_paste=args.use_copy_paste,
         copy_paste_prob=args.copy_paste_prob,
+        use_repeat_factor_sampler=not args.no_rfs,
+        rfs_threshold=args.rfs_threshold,
+        use_ema=not args.no_ema,
+        ema_decay=args.ema_decay,
         resume_ckpt=args.resume,
         seed=args.seed,
         max_batches_per_pass=5 if args.test_run else None,
         enable_c2_bridge=args.c2_bridge,
+        use_struct_context=args.struct_context,
+        use_ctr_modulation=args.ctr_modulation,
         tal_scale_aware=args.scale_aware_tal,
         freeze_backbone_stages=args.freeze_backbone_stages,
+        backbone_type=args.backbone,
+        init_head_from=args.init_head_from,
     )

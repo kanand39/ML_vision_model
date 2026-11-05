@@ -179,33 +179,26 @@ class TTAModel(torch.nn.Module):
             candidate_labels = []
 
             for sz in self.scales:
-                # 1. Standard scale
+                # Jointly process original and horizontally flipped images in a single batch
                 scaled_img = F.interpolate(single_img, size=(sz, sz), mode="bilinear", align_corners=False)
-                det = self.base_model.predict(
-                    scaled_img,
-                    image_sizes=[(sz, sz)],
-                    score_threshold=self.score_threshold,
-                    nms_threshold=self.iou_threshold,
-                    centerness_power=centerness_power,
-                    nms_mode=self.nms_mode,
-                    soft_nms_sigma=self.soft_nms_sigma,
-                    max_detections=max_detections,
-                )[0]
-
-                if det['boxes'].numel() > 0:
-                    # Rescale boxes back to original coordinate system
-                    b_norm = det['boxes'].clone()
-                    b_norm[:, [0, 2]] *= (orig_w / float(sz))
-                    b_norm[:, [1, 3]] *= (orig_h / float(sz))
-                    candidate_boxes.append(b_norm)
-                    candidate_scores.append(det['scores'])
-                    candidate_labels.append(det['labels'])
-
-                # 2. Flipped scale (if enabled)
                 if self.flips:
                     flipped_img = torch.flip(scaled_img, dims=[3])
-                    det_flip = self.base_model.predict(
-                        flipped_img,
+                    input_pair = torch.cat([scaled_img, flipped_img], dim=0)
+                    dets = self.base_model.predict(
+                        input_pair,
+                        image_sizes=[(sz, sz), (sz, sz)],
+                        score_threshold=self.score_threshold,
+                        nms_threshold=self.iou_threshold,
+                        centerness_power=centerness_power,
+                        nms_mode=self.nms_mode,
+                        soft_nms_sigma=self.soft_nms_sigma,
+                        max_detections=max_detections,
+                    )
+                    det_orig = dets[0]
+                    det_flip = dets[1]
+                else:
+                    det_orig = self.base_model.predict(
+                        scaled_img,
                         image_sizes=[(sz, sz)],
                         score_threshold=self.score_threshold,
                         nms_threshold=self.iou_threshold,
@@ -214,14 +207,23 @@ class TTAModel(torch.nn.Module):
                         soft_nms_sigma=self.soft_nms_sigma,
                         max_detections=max_detections,
                     )[0]
+                    det_flip = None
 
-                    if det_flip['boxes'].numel() > 0:
-                        unflipped = hflip_boxes(det_flip['boxes'], width=sz)
-                        unflipped[:, [0, 2]] *= (orig_w / float(sz))
-                        unflipped[:, [1, 3]] *= (orig_h / float(sz))
-                        candidate_boxes.append(unflipped)
-                        candidate_scores.append(det_flip['scores'])
-                        candidate_labels.append(det_flip['labels'])
+                if det_orig['boxes'].numel() > 0:
+                    b_norm = det_orig['boxes'].clone()
+                    b_norm[:, [0, 2]] *= (orig_w / float(sz))
+                    b_norm[:, [1, 3]] *= (orig_h / float(sz))
+                    candidate_boxes.append(b_norm.cpu())
+                    candidate_scores.append(det_orig['scores'].cpu())
+                    candidate_labels.append(det_orig['labels'].cpu())
+
+                if det_flip is not None and det_flip['boxes'].numel() > 0:
+                    unflipped = hflip_boxes(det_flip['boxes'], width=sz)
+                    unflipped[:, [0, 2]] *= (orig_w / float(sz))
+                    unflipped[:, [1, 3]] *= (orig_h / float(sz))
+                    candidate_boxes.append(unflipped.cpu())
+                    candidate_scores.append(det_flip['scores'].cpu())
+                    candidate_labels.append(det_flip['labels'].cpu())
 
             # Merge via Weighted Box Fusion
             wbf_boxes, wbf_scores, wbf_labels = weighted_box_fusion(
@@ -233,7 +235,7 @@ class TTAModel(torch.nn.Module):
                 max_detections=max_detections,
             )
 
-            # Clamp coordinates
+            # Clamp coordinates and place back on target device
             if wbf_boxes.numel() > 0:
                 wbf_boxes[:, 0].clamp_(min=0, max=orig_w)
                 wbf_boxes[:, 1].clamp_(min=0, max=orig_h)
@@ -241,9 +243,9 @@ class TTAModel(torch.nn.Module):
                 wbf_boxes[:, 3].clamp_(min=0, max=orig_h)
 
             batch_fused_results.append({
-                'boxes': wbf_boxes,
-                'scores': wbf_scores,
-                'labels': wbf_labels,
+                'boxes': wbf_boxes.to(device),
+                'scores': wbf_scores.to(device),
+                'labels': wbf_labels.to(device),
             })
 
         return batch_fused_results

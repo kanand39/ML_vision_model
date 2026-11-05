@@ -118,3 +118,17 @@ Loss = 1 - GIoU
 3. **Gradient Clipping:** Prevents exploding gradients (max_norm=10)
 4. **Warmup:** 1 epoch of linear warmup for stable early training
 5. **Frozen BN:** Prevents batch statistics drift with small batches
+
+---
+
+## Benchmark & Pareto Tiers (Official VOC2007 Test Set)
+
+Unified MPS hardware latency benchmark (batch=1, $576\times 576$, 25 warmup + 100 timed iterations):
+
+| Configuration | Parameters | Forward Latency | Sustained FPS | Official Test 11p mAP | Continuous Area mAP | Status |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **NovaDet-Slim (Fused, Exp 185 Champion)** | **41.51M** | **43.07 ms** | **23.22 FPS** | **0.8413** | **0.8787** | **Pareto SOTA Leader** |
+| NovaDet-Slim (Baseline, Exp 180) | 41.51M | 43.07 ms | 23.22 FPS | 0.8405 | 0.8781 | Prior Baseline |
+| NovaDet-Bridge (Tier 2, Exp 183) | 42.55M | 52.18 ms | 19.16 FPS | 0.8390 | 0.8748 | Ablated (+9.1ms cost) |
+| NovaDet-Base (Tier 3 ConvNeXt-T, Exp 184) | 43.33M | 60.51 ms | 16.53 FPS | 0.8284 | 0.8642 | Unfused Baseline |
+| NovaDet-Slim + TTA (Multi-Scale + WBF) | 41.51M | ~450 ms | ~2.2 FPS | 0.8546 | 0.8970 | Peak Offline Accuracy |

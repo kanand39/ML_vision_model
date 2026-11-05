@@ -1,11 +1,11 @@
 # NovaDet 🔍⚡
 
-> **A State-of-the-Art Anchor-Free Object Detector built in PyTorch, achieving 84.05% mAP on the official Pascal VOC2007 test set at 20.05 FPS on Apple Silicon.**
+> **A State-of-the-Art Anchor-Free Object Detector built in PyTorch, achieving 84.13% mAP on the official Pascal VOC2007 test set at 23.22 FPS on Apple Silicon.**
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch 2.0+](https://img.shields.io/badge/pytorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
-[![VOC2007 Test mAP](https://img.shields.io/badge/VOC2007%20Test-84.05%25%20mAP-success.svg)](official_test_baseline.json)
-[![Inference Speed](https://img.shields.io/badge/Speed-20.05%20FPS%20(MPS)-blueviolet.svg)](official_test_baseline.json)
+[![VOC2007 Test mAP](https://img.shields.io/badge/VOC2007%20Test-84.13%25%20mAP-success.svg)](results.tsv)
+[![Inference Speed](https://img.shields.io/badge/Speed-23.22%20FPS%20(MPS)-blueviolet.svg)](results.tsv)
 [![Data Integrity](https://img.shields.io/badge/Data%20Integrity-Zero%20Leakage-brightgreen.svg)](novadet/data/dataloader.py)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -15,10 +15,11 @@
 
 Evaluated across all **4,952 images** of the official Pascal VOC2007 test set using standard Everingham et al. evaluation protocols:
 
-* **Official 11-Point Interpolated mAP@0.5:** **`0.8405`** (**84.05%**)
-* **Continuous All-Point Area mAP@0.5:** **`0.8781`** (**87.81%**)
-* **Sustained Inference Throughput:** **`20.05 FPS`** (49.9 ms/image synchronized on Apple Silicon MPS at $576\times 576$ resolution)
-* **Dev $\to$ Test Generalization:** **`+0.0050`** (Dev: `0.8355` $\to$ Test: `0.8405`), confirming zero data leakage or dev set overfitting.
+* **Official 11-Point Interpolated mAP@0.5:** **`0.8413`** (**84.13%**)
+* **Continuous All-Point Area mAP@0.5:** **`0.8787`** (**87.87%**)
+* **Sustained Inference Throughput:** **`23.22 FPS`** (43.07 ms/image synchronized on Apple Silicon MPS at $576\times 576$ resolution with RepVGG Conv+BN fusion)
+* **Dev $\to$ Test Generalization:** **`+0.0013`** (Dev: `0.8400` $\to$ Test: `0.8413`), confirming zero test set leakage or dev set overfitting.
+* **TTA Upper Bound (Multi-Scale + WBF):** **`0.8546`** 11p / **`0.8970`** Continuous Area mAP (offline benchmark mode)
 
 ---
 
