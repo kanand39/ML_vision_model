@@ -19,7 +19,7 @@ Evaluated across all **4,952 images** of the official Pascal VOC2007 test set us
 * **Continuous All-Point Area mAP@0.5:** **`0.8787`** (**87.87%**)
 * **Sustained Inference Throughput:** **`23.22 FPS`** (43.07 ms/image synchronized on Apple Silicon MPS at $576\times 576$ resolution with RepVGG Conv+BN fusion)
 * **Dev $\to$ Test Generalization:** **`+0.0013`** (Dev: `0.8400` $\to$ Test: `0.8413`), confirming zero test set leakage or dev set overfitting.
-* **TTA Upper Bound (Multi-Scale + WBF):** **`0.8546`** 11p / **`0.8970`** Continuous Area mAP (offline benchmark mode)
+* **TTA Upper Bound (Multi-Scale + WBF):** **`0.8553`** 11p / **`0.8985`** Continuous Area mAP (offline benchmark mode)
 
 ---
 

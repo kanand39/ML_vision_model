@@ -131,4 +131,4 @@ Unified MPS hardware latency benchmark (batch=1, $576\times 576$, 25 warmup + 10
 | NovaDet-Slim (Baseline, Exp 180) | 41.51M | 43.07 ms | 23.22 FPS | 0.8405 | 0.8781 | Prior Baseline |
 | NovaDet-Bridge (Tier 2, Exp 183) | 42.55M | 52.18 ms | 19.16 FPS | 0.8390 | 0.8748 | Ablated (+9.1ms cost) |
 | NovaDet-Base (Tier 3 ConvNeXt-T, Exp 184) | 43.33M | 60.51 ms | 16.53 FPS | 0.8284 | 0.8642 | Unfused Baseline |
-| NovaDet-Slim + TTA (Multi-Scale + WBF) | 41.51M | ~450 ms | ~2.2 FPS | 0.8546 | 0.8970 | Peak Offline Accuracy |
+| NovaDet-Slim + TTA (Multi-Scale + WBF, Exp 186) | 41.51M | ~317 ms | 3.15 FPS | 0.8553 | 0.8985 | Peak Offline Accuracy |
