@@ -414,6 +414,7 @@ if __name__ == '__main__':
     parser.add_argument('--backbone-lr-factor', type=float, default=0.25, help='Backbone LR multiplier (default: 0.25)')
     parser.add_argument('--batch-size', type=int, default=4, help='Batch size (default: 4)')
     parser.add_argument('--image-size', type=int, default=576, help='Base input resolution (default: 576)')
+    parser.add_argument('--no-mosaic', action='store_true', help='Disable Mosaic augmentation completely')
     parser.add_argument('--use-copy-paste', action='store_true', help='Enable occlusion-safe rare-class copy-paste')
     parser.add_argument('--copy-paste-prob', type=float, default=0.4, help='Probability of applying copy-paste (default: 0.4)')
     parser.add_argument('--no-rfs', action='store_true', help='Disable LVIS Repeat-Factor Sampling')
@@ -438,6 +439,7 @@ if __name__ == '__main__':
         backbone_lr_factor=args.backbone_lr_factor,
         batch_size=args.batch_size,
         image_size=args.image_size,
+        use_mosaic=not args.no_mosaic,
         use_copy_paste=args.use_copy_paste,
         copy_paste_prob=args.copy_paste_prob,
         use_repeat_factor_sampler=not args.no_rfs,
