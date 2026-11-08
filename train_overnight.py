@@ -360,6 +360,9 @@ def run_overnight_training(
                 cur_lr = trainer.optimizer.param_groups[0]['lr']
                 print(f"  [Pass {current_pass:2d} | {s_per_b:.3f}s/b] Batch {batch_idx+1:4d}/{batches_per_pass} | lr: {cur_lr:.2e} | loss: {loss_val:.4f} | cls: {loss_components['cls']:.4f} | reg: {loss_components['reg']:.4f}")
                 
+            if device.type == 'mps' and (batch_idx + 1) % 100 == 0:
+                torch.mps.empty_cache()
+                
             if max_batches_per_pass is not None and (batch_idx + 1) >= max_batches_per_pass:
                 print(f"  Reached test limit ({max_batches_per_pass} batches), finishing pass.")
                 break
