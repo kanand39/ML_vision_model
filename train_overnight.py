@@ -91,7 +91,29 @@ def run_overnight_training(
     
     # 1. Load Model
     ckpt_path = Path(resume_ckpt) if resume_ckpt else None
-    if ckpt_path and ckpt_path.exists():
+    if init_head_from and Path(init_head_from).exists():
+        print(f"✨ Instantiating NovaDet ({backbone_type}, source={pretrained_source}) and transferring neck/head from {init_head_from}...")
+        model = NovaDet(
+            num_classes=20,
+            backbone_type=backbone_type,
+            pretrained_backbone=True,
+            pretrained_source=pretrained_source,
+            use_pafpn=True,
+            use_task_aligned=True,
+            use_sppf=True,
+            use_bifpn_skips=True,
+            use_coord_attn=True,
+            use_struct_context=use_struct_context,
+            use_dense_head=True,
+            use_ctr_modulation=use_ctr_modulation,
+            use_aniso_scale=True,
+            use_c2_bridge=enable_c2_bridge,
+            freeze_backbone_stages=freeze_backbone_stages,
+        ).to(device)
+        model.load_head_from_checkpoint(init_head_from)
+        start_pass = 0
+        best_dev_map = 0.0
+    elif ckpt_path and ckpt_path.exists():
         print(f"📦 Resuming/initializing from checkpoint: {ckpt_path}")
         ckpt = torch.load(str(ckpt_path), map_location=device, weights_only=False)
         ckpt_backbone = ckpt.get('backbone_type', 'resnet50')
@@ -133,6 +155,7 @@ def run_overnight_training(
                 num_classes=20,
                 backbone_type=backbone_type,
                 pretrained_backbone=True,
+                pretrained_source=pretrained_source,
                 use_pafpn=True,
                 use_task_aligned=True,
                 use_sppf=True,
@@ -167,9 +190,6 @@ def run_overnight_training(
             use_c2_bridge=enable_c2_bridge,
             freeze_backbone_stages=freeze_backbone_stages,
         ).to(device)
-        if init_head_from and Path(init_head_from).exists():
-            print(f"Transferred neck/head weights from {init_head_from}...")
-            model.load_head_from_checkpoint(init_head_from)
         start_pass = 0
         best_dev_map = 0.0
         
@@ -427,7 +447,7 @@ if __name__ == '__main__':
     parser.add_argument('--rfs-threshold', type=float, default=0.10, help='Repeat-Factor Sampler threshold t (default: 0.10)')
     parser.add_argument('--no-ema', action='store_true', help='Disable ModelEMA weight averaging')
     parser.add_argument('--ema-decay', type=float, default=0.9998, help='ModelEMA decay factor (default: 0.9998)')
-    parser.add_argument('--resume', type=str, default="checkpoints/novadet_best.pt", help='Checkpoint path to resume from')
+    parser.add_argument('--resume', type=str, default=None, help='Checkpoint path to resume from')
     parser.add_argument('--seed', type=int, default=42, help='Random seed (default: 42)')
     parser.add_argument('--test-run', action='store_true', help='Test run: 1 pass with only 5 batches')
     parser.add_argument('--c2-bridge', action='store_true', help='Enable C2 -> P3 Feature Bridge')
