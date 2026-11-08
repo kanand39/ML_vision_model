@@ -17,6 +17,11 @@ build/
 checkpoints/*.pt
 !checkpoints/novadet_best.pt
 
+# Gemini / AGY local configuration artifacts (handled globally in ~/.gemini/)
+GEMINI.md
+lessons_learned.md
+
+
 # IDE
 .vscode/
 .idea/

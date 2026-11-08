@@ -9,7 +9,7 @@ import torch
 import torch.nn as nn
 from pathlib import Path
 
-from novadet.backbone import ResNetBackbone, ConvNeXtBackbone, build_backbone
+from novadet.backbone import ResNetBackbone, ResNet101Backbone, ConvNeXtBackbone, build_backbone
 from novadet.fpn import FPN
 from novadet.attention import MultiScaleAttention
 from novadet.head import FCOSHead
@@ -43,6 +43,7 @@ class NovaDet(nn.Module):
         num_classes: int = 20,
         backbone_type: str = 'resnet50',
         pretrained_backbone: bool = True,
+        pretrained_source: str = 'imagenet',
         fpn_channels: int = 256,
         freeze_backbone_stages: int = 1,
         use_deformable: bool = False,
@@ -108,6 +109,7 @@ class NovaDet(nn.Module):
         self.backbone = build_backbone(
             backbone_type=backbone_type,
             pretrained=pretrained_backbone,
+            pretrained_source=pretrained_source,
             freeze_stages=freeze_backbone_stages,
         )
         
@@ -407,7 +409,7 @@ class NovaDet(nn.Module):
         loaded = 0
         for k, v in src_state.items():
             if k in dst_state and dst_state[k].shape == v.shape:
-                if not k.startswith('backbone.') and not k.startswith('fpn.lateral_convs.'):
+                if not k.startswith('backbone.'):
                     dst_state[k].copy_(v)
                     loaded += 1
         print(f"Loaded {loaded} neck/head parameter tensors from {checkpoint_path}")

@@ -57,14 +57,19 @@ def run_overnight_training(
     tal_scale_aware: bool = False,
     freeze_backbone_stages: int = 1,
     backbone_type: str = "resnet50",
+    pretrained_source: str = "coco_v2",
     init_head_from: str = None,
 ):
     device = torch.device(get_device())
-    ckpt_prefix = "novadet_base" if backbone_type == "convnext_tiny" else "novadet"
+    ckpt_prefix = (
+        "novadet_base"
+        if backbone_type == "convnext_tiny"
+        else ("novadet_pro" if backbone_type == "resnet101" else "novadet_v2")
+    )
     print(f"\n{'='*70}")
     print(f"🌙 NOVADET OVERNIGHT TRAINING PIPELINE (SLIM + RFS + EMA)")
     print(f"Device: {device} | Total Passes: {num_passes} | Base LR: {lr:.2e} (Backbone: {lr*backbone_lr_factor:.2e})")
-    print(f"Backbone: {backbone_type} (freeze_stages={freeze_backbone_stages}) | Ckpt Prefix: {ckpt_prefix}")
+    print(f"Backbone: {backbone_type} (source={pretrained_source}, freeze_stages={freeze_backbone_stages}) | Ckpt Prefix: {ckpt_prefix}")
     print(f"Batch Size: {batch_size} | Base Image Size: {image_size} | Seed: {seed}")
     print(
         f"Data: Mosaic (p={mosaic_prob if use_mosaic else 0.0}) | "
@@ -144,11 +149,12 @@ def run_overnight_training(
             start_pass = 0
             best_dev_map = 0.0
     else:
-        print(f"⚠️ Initializing fresh NovaDet with backbone {backbone_type}...")
+        print(f"⚠️ Initializing fresh NovaDet with backbone {backbone_type} (source={pretrained_source})...")
         model = NovaDet(
             num_classes=20,
             backbone_type=backbone_type,
             pretrained_backbone=True,
+            pretrained_source=pretrained_source,
             use_pafpn=True,
             use_task_aligned=True,
             use_sppf=True,
@@ -429,7 +435,8 @@ if __name__ == '__main__':
     parser.add_argument('--ctr-modulation', action='store_true', help='Enable CenternessLogitModulator')
     parser.add_argument('--scale-aware-tal', action='store_true', help='Enable Scale-Aware TAL (beta=3.5 for small GT boxes)')
     parser.add_argument('--freeze-backbone-stages', type=int, default=1, help='Number of backbone stages to freeze (0-2, default: 1)')
-    parser.add_argument('--backbone', type=str, default='resnet50', choices=['resnet50', 'convnext_tiny'], help='Backbone architecture (default: resnet50)')
+    parser.add_argument('--backbone', type=str, default='resnet50', choices=['resnet50', 'resnet101', 'convnext_tiny'], help='Backbone architecture (default: resnet50)')
+    parser.add_argument('--pretrained-source', type=str, default='coco_v2', choices=['coco_v2', 'imagenet'], help='Pretrained weights source (default: coco_v2)')
     parser.add_argument('--init-head-from', type=str, default=None, help='Transfer neck/head weights from specified checkpoint')
     args = parser.parse_args()
 
@@ -455,5 +462,6 @@ if __name__ == '__main__':
         tal_scale_aware=args.scale_aware_tal,
         freeze_backbone_stages=args.freeze_backbone_stages,
         backbone_type=args.backbone,
+        pretrained_source=args.pretrained_source,
         init_head_from=args.init_head_from,
     )
