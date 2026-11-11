@@ -18,14 +18,17 @@ from torchvision.models import (
 )
 
 
-def _load_coco_resnet50_weights(target_backbone: nn.Module):
+def _load_coco_resnet50_weights(target_backbone: nn.Module, source: str = "coco_v2"):
     """
-    Load FasterRCNN-ResNet50-FPN-V2 COCO detection pre-trained weights into ResNetBackbone.
+    Load FasterRCNN-ResNet50-FPN-V2 or MaskRCNN-ResNet50-FPN-V2 COCO pre-trained weights into ResNetBackbone.
     Remaps conv1 and bn1 into the stem container and loads layers 1-4 with strict parity.
     """
     import torchvision.models.detection as det
 
-    v2 = det.fasterrcnn_resnet50_fpn_v2(weights=det.FasterRCNN_ResNet50_FPN_V2_Weights.COCO_V1)
+    if source in ("maskrcnn_coco_v2", "maskrcnn_v2"):
+        v2 = det.maskrcnn_resnet50_fpn_v2(weights=det.MaskRCNN_ResNet50_FPN_V2_Weights.COCO_V1)
+    else:
+        v2 = det.fasterrcnn_resnet50_fpn_v2(weights=det.FasterRCNN_ResNet50_FPN_V2_Weights.COCO_V1)
     body_sd = v2.backbone.body.state_dict()
 
     mapped = {}
@@ -140,7 +143,8 @@ class ResNetBackbone(BaseResNetBackbone):
 
     Args:
         pretrained: Whether to load pretrained weights
-        pretrained_source: 'imagenet' (ImageNet-1K V2) or 'coco_v2' (FasterRCNN-ResNet50-V2 COCO detection)
+        pretrained_source: 'imagenet' (ImageNet-1K V2), 'coco_v2' (FasterRCNN-ResNet50-V2 COCO detection),
+                           or 'maskrcnn_coco_v2' (MaskRCNN-ResNet50-V2 COCO instance segmentation)
         freeze_bn: Freeze batch normalization layers (default: True)
         freeze_stages: Number of early stages to freeze (0-2, default: 1)
     """
@@ -160,8 +164,8 @@ class ResNetBackbone(BaseResNetBackbone):
 
         super().__init__(resnet_model=model, freeze_bn=freeze_bn, freeze_stages=freeze_stages)
 
-        if pretrained and pretrained_source == "coco_v2":
-            _load_coco_resnet50_weights(self)
+        if pretrained and pretrained_source in ("coco_v2", "maskrcnn_coco_v2", "maskrcnn_v2"):
+            _load_coco_resnet50_weights(self, source=pretrained_source)
 
 
 class ResNet101Backbone(BaseResNetBackbone):

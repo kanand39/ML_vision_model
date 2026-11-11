@@ -59,13 +59,16 @@ def run_overnight_training(
     backbone_type: str = "resnet50",
     pretrained_source: str = "coco_v2",
     init_head_from: str = None,
+    ckpt_prefix: str = None,
 ):
     device = torch.device(get_device())
-    ckpt_prefix = (
-        "novadet_base"
-        if backbone_type == "convnext_tiny"
-        else ("novadet_pro" if backbone_type == "resnet101" else "novadet_v2")
-    )
+    if ckpt_prefix is None:
+        if backbone_type == "convnext_tiny":
+            ckpt_prefix = "novadet_base"
+        elif backbone_type == "resnet101" or pretrained_source in ("maskrcnn_coco_v2", "maskrcnn_v2"):
+            ckpt_prefix = "novadet_pro"
+        else:
+            ckpt_prefix = "novadet_v2"
     print(f"\n{'='*70}")
     print(f"🌙 NOVADET OVERNIGHT TRAINING PIPELINE (SLIM + RFS + EMA)")
     print(f"Device: {device} | Total Passes: {num_passes} | Base LR: {lr:.2e} (Backbone: {lr*backbone_lr_factor:.2e})")
@@ -460,8 +463,9 @@ if __name__ == '__main__':
     parser.add_argument('--scale-aware-tal', action='store_true', help='Enable Scale-Aware TAL (beta=3.5 for small GT boxes)')
     parser.add_argument('--freeze-backbone-stages', type=int, default=1, help='Number of backbone stages to freeze (0-2, default: 1)')
     parser.add_argument('--backbone', type=str, default='resnet50', choices=['resnet50', 'resnet101', 'convnext_tiny'], help='Backbone architecture (default: resnet50)')
-    parser.add_argument('--pretrained-source', type=str, default='coco_v2', choices=['coco_v2', 'imagenet'], help='Pretrained weights source (default: coco_v2)')
+    parser.add_argument('--pretrained-source', type=str, default='coco_v2', choices=['coco_v2', 'maskrcnn_coco_v2', 'imagenet'], help='Pretrained weights source (default: coco_v2)')
     parser.add_argument('--init-head-from', type=str, default=None, help='Transfer neck/head weights from specified checkpoint')
+    parser.add_argument('--ckpt-prefix', type=str, default=None, help='Checkpoint and history filename prefix (default: auto)')
     args = parser.parse_args()
 
     run_overnight_training(
@@ -489,4 +493,5 @@ if __name__ == '__main__':
         backbone_type=args.backbone,
         pretrained_source=args.pretrained_source,
         init_head_from=args.init_head_from,
+        ckpt_prefix=args.ckpt_prefix,
     )

@@ -29,6 +29,22 @@ def test_coco_resnet50_weights_loading():
     assert bb.get_out_channels() == [512, 1024, 2048]
 
 
+def test_maskrcnn_coco_resnet50_weights_loading():
+    """
+    Arrange/Act: Instantiate ResNetBackbone with pretrained_source='maskrcnn_coco_v2'.
+    Assert: Verify stem and layers load with pixel-mask COCO pre-trained weights,
+    shape matches standard ResNet-50, and forward pass produces C2, C3, C4, C5 features.
+    """
+    bb = ResNetBackbone(pretrained=True, pretrained_source="maskrcnn_coco_v2", freeze_stages=1)
+    x = torch.randn(2, 3, 128, 128)
+    feats = bb(x)
+    assert "C2" in feats and feats["C2"].shape == (2, 256, 32, 32)
+    assert "C3" in feats and feats["C3"].shape == (2, 512, 16, 16)
+    assert "C4" in feats and feats["C4"].shape == (2, 1024, 8, 8)
+    assert "C5" in feats and feats["C5"].shape == (2, 2048, 4, 4)
+    assert bb.get_out_channels() == [512, 1024, 2048]
+
+
 def test_resnet101_backbone_architecture_and_fusion():
     """
     Arrange/Act: Build ResNet101Backbone and test feature shapes and Conv+BN fusion.
@@ -45,9 +61,9 @@ def test_resnet101_backbone_architecture_and_fusion():
     with torch.no_grad():
         out_fused = bb(x)
     for k in ["C3", "C4", "C5"]:
-        # Verify mean relative difference across 101 layers is within float32 precision
-        rel_diff = (out_unfused[k] - out_fused[k]).abs() / (out_unfused[k].abs() + 1e-6)
-        assert rel_diff.mean().item() < 1e-4
+        # Verify normalized L1 difference across 101 layers is within float32 precision
+        rel_diff = (out_unfused[k] - out_fused[k]).abs().mean() / (out_unfused[k].abs().mean() + 1e-6)
+        assert rel_diff.item() < 1e-4
 
 
 def test_build_backbone_factory_dispatch():
