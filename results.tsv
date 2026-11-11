@@ -188,4 +188,5 @@ experiment	commit	mAP	val_loss	fps	status	description
 186	560598c	0.855271	0.218565	3.15	KEEP	Exp 186: NovaDet-Slim + TTA (3 scales + flips + WBF) Official Test Benchmark (0.8553 11p / 0.8985 Cont @ 3.15 FPS)
 187	bb3222f	0.846387	0.264756	20.09	KEEP	Exp 187: NovaDet-Slim v2 (COCO-v2 ResNet-50) Official VOC2007 Test Benchmark (0.8464 11p / 0.8863 Cont @ 20.1 FPS)
 188	a4165ce	0.857494	0.251663	20.10	KEEP	Exp 188: NovaDet-Slim v2 Pass 6 EMA Official Test Benchmark (0.8575 11p / 0.9031 Cont @ 20.1 FPS)
+189	96d6f85	0.861448	0.251663	16.53	KEEP	Exp 189: NovaDet-Slim v2 @ 640px Single-Scale Official Test Benchmark (0.8614 11p / 0.9086 Cont @ 16.5 FPS)
 
