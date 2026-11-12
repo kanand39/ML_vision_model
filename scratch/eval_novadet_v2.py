@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--image-size", type=int, default=576, help="Evaluation resolution (default: 576)")
     parser.add_argument("--score-threshold", type=float, default=0.035, help="Confidence threshold before NMS (default: 0.035)")
     parser.add_argument("--batch-size", type=int, default=8, help="Batch size (default: 8)")
+    parser.add_argument("--output", type=str, default=None, help="Output JSON path (default: auto)")
     args = parser.parse_args()
 
     device = torch.device(get_device())
@@ -66,11 +67,17 @@ def main():
     results = evaluator.evaluate(model, loader, max_batches=None)
     elapsed = time.time() - t0
     
-    suffix = f"_{args.image_size}" if args.image_size != 576 else ""
-    output_path = PROJECT_ROOT / f"official_test_novadet_v2{suffix}.json"
+    if args.output:
+        output_path = Path(args.output)
+        if not output_path.is_absolute():
+            output_path = PROJECT_ROOT / output_path
+    else:
+        suffix = f"_{args.image_size}" if args.image_size != 576 else ""
+        stem = ckpt_path.stem.replace("_best", "")
+        output_path = PROJECT_ROOT / f"official_test_{stem}{suffix}.json"
     clean_results = {
         'checkpoint': str(ckpt_path),
-        'backbone': 'resnet50_coco_v2',
+        'backbone': ckpt_meta.get('backbone_type', 'resnet50'),
         'image_size': args.image_size,
         'score_threshold': args.score_threshold,
         'total_images': results['total_images'],
