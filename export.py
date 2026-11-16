@@ -27,13 +27,19 @@ def main():
     parser.add_argument('--image-size', type=int, default=512, help='Input image size')
     args = parser.parse_args()
     
-    # Find checkpoint
+    # Find checkpoint (prioritize v2 champion, fallback to legacy best or latest)
     if args.checkpoint:
         ckpt_path = args.checkpoint
     else:
+        v2_best = Path(CHECKPOINT_DIR) / "novadet_v2_best.pt"
         best_path = Path(CHECKPOINT_DIR) / "novadet_best.pt"
         latest_path = Path(CHECKPOINT_DIR) / "novadet_latest.pt"
-        ckpt_path = str(best_path if best_path.exists() else latest_path)
+        if v2_best.exists():
+            ckpt_path = str(v2_best)
+        elif best_path.exists():
+            ckpt_path = str(best_path)
+        else:
+            ckpt_path = str(latest_path)
     
     if not Path(ckpt_path).exists():
         print(f"❌ Checkpoint not found: {ckpt_path}")

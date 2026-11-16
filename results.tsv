@@ -190,4 +190,7 @@ experiment	commit	mAP	val_loss	fps	status	description
 188	a4165ce	0.857494	0.251663	20.10	KEEP	Exp 188: NovaDet-Slim v2 Pass 6 EMA Official Test Benchmark (0.8575 11p / 0.9031 Cont @ 20.1 FPS)
 189	96d6f85	0.861448	0.251663	16.53	KEEP	Exp 189: NovaDet-Slim v2 @ 640px Single-Scale Official Test Benchmark (0.8614 11p / 0.9086 Cont @ 16.5 FPS)
 190	9649a06	0.862089	0.251663	13.83	KEEP	Exp 190: NovaDet-Slim v2 @ 640px + Floor 0.005 Official Test Benchmark (0.8621 11p / 0.9091 Cont @ 13.8 FPS)
+191	7a2d838	0.860987	0.262895	16.60	KEEP	Exp 191: NovaDet-Pro (MaskRCNN_v2 @ 640px) Pass 4 Official Test Benchmark (0.8610 11p / 0.9079 Cont @ 16.6 FPS)
+192	7a2d838	0.868893	0.262895	7.83	KEEP	Exp 192: 2-Basin WBF Ensemble (FasterRCNN_v2 + MaskRCNN_v2 @ 640px, 2-view) Official Test (0.8689 11p / 0.9207 Cont @ 7.8 FPS)
+193	7a2d838	0.871891	0.262895	4.13	KEEP	Exp 193: 2-Basin WBF Ensemble + Flips (640px, 4-view) Official Test (0.8719 11p / 0.9247 Cont @ 4.1 FPS)
 

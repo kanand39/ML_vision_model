@@ -15,7 +15,7 @@ import numpy as np
 PROJECT_ROOT = Path(__file__).parent.parent
 PLOTS_DIR = PROJECT_ROOT / "plots"
 PLOTS_DIR.mkdir(parents=True, exist_ok=True)
-ARTIFACT_DIR = Path("/Users/keshavanand/.gemini/antigravity-ide/brain/b4a7de7c-1c64-4fb0-be37-db388e02aff8")
+ARTIFACT_DIR = Path("/Users/keshavanand/.gemini/antigravity/brain/b4a7de7c-1c64-4fb0-be37-db388e02aff8")
 
 
 def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
@@ -88,16 +88,16 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
         'color': '#f97316' if is_dark else '#ea580c',
     }
     novadet_11p = {
-        'names': ['NovaDet-Slim (Fused)', 'NovaDet-Bridge', 'NovaDet-Base (12p)', 'NovaDet-TTA'],
-        'lat': [43.07, 52.18, 60.51, 115.0],
-        'map': [84.05, 83.90, 82.84, 85.46],
-        'fps': [23.2, 19.2, 16.5, 2.2],
+        'names': ['NovaDet-Slim v2 (576)', 'NovaDet-Pro (640)', '2-Basin WBF (640)'],
+        'lat': [42.83, 69.36, 142.94],
+        'map': [85.75, 86.10, 86.89],
+        'fps': [23.35, 14.42, 7.00],
     }
     novadet_cont = {
-        'names': ['NovaDet-Slim (Fused)', 'NovaDet-Bridge', 'NovaDet-Base (12p)', 'NovaDet-TTA'],
-        'lat': [43.07, 52.18, 60.51, 115.0],
-        'map': [87.81, 87.48, 86.42, 89.70],
-        'fps': [23.2, 19.2, 16.5, 2.2],
+        'names': ['NovaDet-Slim v2 (576)', 'NovaDet-Pro (640)', '2-Basin WBF (640)'],
+        'lat': [42.83, 69.36, 142.94],
+        'map': [90.31, 90.79, 92.07],
+        'fps': [23.35, 14.42, 7.00],
     }
 
     # Grid & Spines
@@ -106,8 +106,8 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
     for s in ax.spines.values():
         s.set_color(spine_color)
         s.set_linewidth(1.2)
-    ax.set_xlim(5, 125)
-    ax.set_ylim(72.0, 92.5)
+    ax.set_xlim(5, 160)
+    ax.set_ylim(72.0, 95.0)
 
     # Classical scatter
     ax.scatter(classical['lat'], classical['map'], color=classical['color'], s=65, zorder=3, alpha=0.75)
@@ -154,30 +154,23 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
     ax.scatter(novadet_cont['lat'], novadet_cont['map'], color='#ffffff', edgecolor=c_nova, linewidth=2.5, s=140, zorder=6)
 
     # NovaDet Point Labels
-    ax.annotate("NovaDet-Slim (Fused)\n87.81% Cont / 84.05% 11p (23.2 FPS)",
+    ax.annotate("NovaDet-Slim v2 (576, Fused)\n90.31% Cont / 85.75% 11p (23.4 FPS Fwd)",
                 (novadet_cont['lat'][0], novadet_cont['map'][0]),
-                xytext=(-45, 20), textcoords='offset points',
-                fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='right', weight='bold',
-                arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
-                path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
-
-    ax.annotate("NovaDet-Bridge\n87.48% Cont / 83.90% 11p (19.2 FPS)",
-                (novadet_cont['lat'][1], novadet_cont['map'][1]),
-                xytext=(-10, 26), textcoords='offset points',
+                xytext=(-20, 22), textcoords='offset points',
                 fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
                 arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
 
-    ax.annotate("NovaDet-Base (12p)\n86.42% Cont / 82.84% 11p (16.5 FPS)",
-                (novadet_cont['lat'][2], novadet_cont['map'][2]),
-                xytext=(25, -22), textcoords='offset points',
-                fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='left', weight='bold',
+    ax.annotate("NovaDet-Pro (640, Fused)\n90.79% Cont / 86.10% 11p (14.4 FPS)",
+                (novadet_cont['lat'][1], novadet_cont['map'][1]),
+                xytext=(15, 22), textcoords='offset points',
+                fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
                 arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
 
-    ax.annotate("NovaDet-TTA (WBF Ensemble)\n89.70% Cont / 85.46% 11p (Offline)",
-                (novadet_cont['lat'][3], novadet_cont['map'][3]),
-                xytext=(0, -28), textcoords='offset points',
+    ax.annotate("2-Basin WBF (640, 2-View)\n92.07% Cont / 86.89% 11p (7.0 FPS)",
+                (novadet_cont['lat'][2], novadet_cont['map'][2]),
+                xytext=(-15, -34), textcoords='offset points',
                 fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
                 arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
@@ -218,11 +211,11 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
     # COMPACT HIGHLIGHTS BOX: Empirical measured results across 3 tiers
     callout_text = (
         "EMPIRICAL BENCHMARKS (VOC 2007 TEST)\n"
-        "• Hardware: Apple Silicon MPS (Native 576x576)\n"
-        "• NovaDet-Slim (Fused): 87.81% Cont / 84.05% 11p @ 23.2 FPS (43.1ms)\n"
-        "• NovaDet-Bridge: 87.48% Cont / 83.90% 11p @ 19.2 FPS (52.2ms)\n"
-        "• NovaDet-Base (12p): 86.42% Cont / 82.84% 11p @ 16.5 FPS (60.5ms)\n"
-        "• NovaDet-TTA: 89.70% Cont / 85.46% 11p (Multi-Scale WBF)"
+        "• Hardware: Apple Silicon MPS (Batch=1 Synced)\n"
+        "• NovaDet-Slim v2 (576, Fused): 90.31% Cont / 85.75% 11p @ 23.4 FPS Fwd\n"
+        "• NovaDet-Pro (640, Fused): 90.79% Cont / 86.10% 11p @ 14.4 FPS (16.6 eval)\n"
+        "• 2-Basin WBF (640, 2-View): 92.07% Cont / 86.89% 11p @ 7.0 FPS\n"
+        "• 2-Basin WBF (640, 4-View): 92.47% Cont / 87.19% 11p (Offline)"
     )
     t = ax.text(0.5, 0.05, callout_text, transform=ax.transAxes,
                 fontsize=8.0, ha='right', va='bottom', color=callout_text_color,

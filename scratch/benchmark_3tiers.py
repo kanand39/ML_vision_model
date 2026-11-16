@@ -103,47 +103,88 @@ def main():
     
     results = []
     
-    # Tier 1: NovaDet-Slim (Unfused & Fused)
-    ckpt_tier1 = Path(CHECKPOINT_DIR) / "novadet_best.pt"
-    if ckpt_tier1.exists():
-        print(f"📦 Benchmarking Tier 1 (NovaDet-Slim unfused)...")
-        model1, _ = NovaDet.load_checkpoint(str(ckpt_tier1), device=device)
-        res1_unfused = benchmark_model("Tier 1: NovaDet-Slim (Unfused)", model1, device)
-        results.append(res1_unfused)
-        
-        print(f"📦 Benchmarking Tier 1 (NovaDet-Slim Fused Conv+BN)...")
-        model1_fused, _ = NovaDet.load_checkpoint(str(ckpt_tier1), device=device)
-        model1_fused.fuse()
-        res1_fused = benchmark_model("Tier 1: NovaDet-Slim (Fused)", model1_fused, device)
-        results.append(res1_fused)
+    # Baseline: NovaDet-Slim v1 (576px Fused)
+    ckpt_v1 = Path(CHECKPOINT_DIR) / "novadet_best.pt"
+    if ckpt_v1.exists():
+        print("📦 Benchmarking Baseline: NovaDet-Slim v1 (576px, Fused)...")
+        m_v1, _ = NovaDet.load_checkpoint(str(ckpt_v1), device=device)
+        m_v1.fuse()
+        results.append(benchmark_model("Baseline: NovaDet-Slim v1 (576, Fused)", m_v1, device, image_size=576))
+
+    # Tier 1: NovaDet-Slim v2 (576px Unfused & Fused)
+    ckpt_v2 = Path(CHECKPOINT_DIR) / "novadet_v2_best.pt"
+    if ckpt_v2.exists():
+        print("📦 Benchmarking Tier 1: NovaDet-Slim v2 (576px, Unfused)...")
+        m_v2_unfused, _ = NovaDet.load_checkpoint(str(ckpt_v2), device=device)
+        results.append(benchmark_model("Tier 1: NovaDet-Slim v2 (576, Unfused)", m_v2_unfused, device, image_size=576))
+
+        print("📦 Benchmarking Tier 1: NovaDet-Slim v2 (576px, Fused)...")
+        m_v2_fused, _ = NovaDet.load_checkpoint(str(ckpt_v2), device=device)
+        m_v2_fused.fuse()
+        results.append(benchmark_model("Tier 1: NovaDet-Slim v2 (576, Fused)", m_v2_fused, device, image_size=576))
+
+        print("📦 Benchmarking Tier 1+: NovaDet-Slim v2 (640px, Fused)...")
+        results.append(benchmark_model("Tier 1+: NovaDet-Slim v2 (640, Fused)", m_v2_fused, device, image_size=640))
     else:
-        print(f"⚠️ Tier 1 checkpoint missing at {ckpt_tier1}")
-        
-    # Tier 2: NovaDet-Bridge (Unfused & Fused)
-    ckpt_tier2 = Path(CHECKPOINT_DIR) / "novadet_pass_20.pt"
-    if ckpt_tier2.exists():
-        print(f"📦 Benchmarking Tier 2 (NovaDet-Bridge unfused)...")
-        model2, _ = NovaDet.load_checkpoint(str(ckpt_tier2), device=device)
-        res2_unfused = benchmark_model("Tier 2: NovaDet-Bridge (Unfused)", model2, device)
-        results.append(res2_unfused)
-        
-        print(f"📦 Benchmarking Tier 2 (NovaDet-Bridge Fused Conv+BN)...")
-        model2_fused, _ = NovaDet.load_checkpoint(str(ckpt_tier2), device=device)
-        model2_fused.fuse()
-        res2_fused = benchmark_model("Tier 2: NovaDet-Bridge (Fused)", model2_fused, device)
-        results.append(res2_fused)
+        print(f"⚠️ Tier 1 v2 checkpoint missing at {ckpt_v2}")
+
+    # Tier 2: NovaDet-Pro (640px Unfused & Fused)
+    ckpt_pro = Path(CHECKPOINT_DIR) / "novadet_pro_best.pt"
+    if ckpt_pro.exists():
+        print("📦 Benchmarking Tier 2: NovaDet-Pro (640px, Unfused)...")
+        m_pro_unfused, _ = NovaDet.load_checkpoint(str(ckpt_pro), device=device)
+        results.append(benchmark_model("Tier 2: NovaDet-Pro (640, Unfused)", m_pro_unfused, device, image_size=640))
+
+        print("📦 Benchmarking Tier 2: NovaDet-Pro (640px, Fused)...")
+        m_pro_fused, _ = NovaDet.load_checkpoint(str(ckpt_pro), device=device)
+        m_pro_fused.fuse()
+        results.append(benchmark_model("Tier 2: NovaDet-Pro (640, Fused)", m_pro_fused, device, image_size=640))
     else:
-        print(f"⚠️ Tier 2 checkpoint missing at {ckpt_tier2}")
-        
-    # Tier 3: NovaDet-Base (ConvNeXt-Tiny)
-    ckpt_tier3 = Path(CHECKPOINT_DIR) / "novadet_base_best.pt"
-    if ckpt_tier3.exists():
-        print(f"📦 Benchmarking Tier 3 (NovaDet-Base ConvNeXt-Tiny)...")
-        model3, _ = NovaDet.load_checkpoint(str(ckpt_tier3), device=device)
-        res3 = benchmark_model("Tier 3: NovaDet-Base (ConvNeXt-Tiny)", model3, device)
-        results.append(res3)
-    else:
-        print(f"⚠️ Tier 3 checkpoint missing at {ckpt_tier3}")
+        print(f"⚠️ Tier 2 Pro checkpoint missing at {ckpt_pro}")
+
+    # Tier 2+: 2-Basin WBF Ensemble (640px Fused)
+    if ckpt_v2.exists() and ckpt_pro.exists():
+        from scratch.eval_2basin_ensemble import DualBasinEnsembleModel
+        print("📦 Benchmarking Tier 2+: 2-Basin WBF Ensemble (640px, 2-View Fused)...")
+        ens = DualBasinEnsembleModel(
+            model_a=m_v2_fused,
+            model_b=m_pro_fused,
+            score_threshold=0.025,
+            nms_threshold=0.55,
+            wbf_iou=0.55,
+            use_flips=False,
+        ).to(device)
+        ens.eval()
+        dummy_640 = torch.randn(1, 3, 640, 640, device=device)
+        for _ in range(15):
+            with torch.no_grad():
+                _ = ens.predict(dummy_640)
+            if device.type == 'mps':
+                torch.mps.synchronize()
+        e2e_times = []
+        for _ in range(50):
+            t0 = time.perf_counter()
+            with torch.no_grad():
+                _ = ens.predict(dummy_640)
+            if device.type == 'mps':
+                torch.mps.synchronize()
+            e2e_times.append((time.perf_counter() - t0) * 1000.0)
+        e2e_mean = float(np.mean(e2e_times))
+        results.append({
+            'name': "Tier 2+: 2-Basin WBF (640, 2-View)",
+            'total_params': sum(p.numel() for p in ens.parameters()),
+            'trainable_params': sum(p.numel() for p in ens.parameters() if p.requires_grad),
+            'fwd_mean': e2e_mean,
+            'fwd_std': float(np.std(e2e_times)),
+            'fwd_median': float(np.median(e2e_times)),
+            'fwd_p95': float(np.percentile(e2e_times, 95)),
+            'fwd_fps': 1000.0 / e2e_mean,
+            'e2e_mean': e2e_mean,
+            'e2e_std': float(np.std(e2e_times)),
+            'e2e_median': float(np.median(e2e_times)),
+            'e2e_p95': float(np.percentile(e2e_times, 95)),
+            'e2e_fps': 1000.0 / e2e_mean,
+        })
         
     # Print formatted comparative table
     print(f"\n\n{'='*105}")
