@@ -60,6 +60,9 @@ def run_overnight_training(
     pretrained_source: str = "coco_v2",
     init_head_from: str = None,
     ckpt_prefix: str = None,
+    teacher_cache_path: str = None,
+    kd_cls_weight: float = 0.5,
+    kd_reg_weight: float = 0.25,
 ):
     device = torch.device(get_device())
     if ckpt_prefix is None:
@@ -84,6 +87,8 @@ def run_overnight_training(
         f"Arch Flags: struct_context={use_struct_context} | "
         f"ctr_modulation={use_ctr_modulation} | c2_bridge={enable_c2_bridge}"
     )
+    if teacher_cache_path:
+        print(f"🔥 Distillation: ENABLED from {teacher_cache_path} (kd_cls={kd_cls_weight}, kd_reg={kd_reg_weight})")
     if tal_scale_aware:
         print("Loss Assign: Scale-Aware TAL ENABLED (beta=3.5 on small objects, beta=6.0 on large)")
     print(f"{'='*70}\n")
@@ -212,6 +217,7 @@ def run_overnight_training(
         rfs_threshold=rfs_threshold,
         seed=seed,
         dataset_split="clean_0712",
+        teacher_cache_path=teacher_cache_path,
     )
     batches_per_pass = len(train_loader)
     print(f"Clean train loader: {len(train_loader.dataset)} base images across {batches_per_pass} sampled batches")
@@ -241,6 +247,17 @@ def run_overnight_training(
     )
     trainer = Trainer(model=model, train_config=train_cfg, device=device)
     ema = ModelEMA(model, decay=ema_decay) if use_ema else None
+    
+    # Optional Cross-Basin Distillation Loss
+    if teacher_cache_path:
+        from novadet.losses import CrossBasinDistillationLoss
+        kd_loss_fn = CrossBasinDistillationLoss(
+            num_classes=20,
+            cls_weight=kd_cls_weight,
+            reg_weight=kd_reg_weight,
+        )
+    else:
+        kd_loss_fn = None
     
     # Evaluator for dev set
     evaluator = Evaluator(
@@ -335,6 +352,38 @@ def run_overnight_training(
                     cls_logits, pred_boxes, centerness,
                     target_scores, target_boxes, None
                 )
+                
+                # Cross-basin distillation loss
+                if kd_loss_fn is not None and 'teacher_boxes' in targets[img_idx]:
+                    t_boxes = targets[img_idx]['teacher_boxes'].to(device)
+                    t_scores = targets[img_idx]['teacher_scores'].to(device)
+                    t_labels = targets[img_idx]['teacher_labels'].to(device)
+                    
+                    if t_boxes.shape[0] > 0:
+                        _, assigned_t_boxes, kd_fg_mask = trainer.target_assigner.assign(
+                            cls_logits.sigmoid().detach(), pred_boxes.detach(), all_points, t_boxes, t_labels
+                        )
+                        if kd_fg_mask.sum() > 0:
+                            diff = (assigned_t_boxes[kd_fg_mask].unsqueeze(1) - t_boxes.unsqueeze(0)).abs().sum(dim=-1)
+                            best_t_idx = diff.argmin(dim=-1)
+                            assigned_t_scores = torch.zeros(cls_logits.shape[0], device=device)
+                            assigned_t_labels = torch.zeros(cls_logits.shape[0], dtype=torch.long, device=device)
+                            assigned_t_scores[kd_fg_mask] = t_scores[best_t_idx]
+                            assigned_t_labels[kd_fg_mask] = (t_labels[best_t_idx] - 1).clamp(min=0)
+                            
+                            kd_dict = kd_loss_fn(
+                                pred_logits=cls_logits,
+                                pred_bboxes=pred_boxes,
+                                assigned_teacher_boxes=assigned_t_boxes,
+                                assigned_teacher_scores=assigned_t_scores,
+                                assigned_teacher_labels=assigned_t_labels,
+                                fg_mask=kd_fg_mask,
+                            )
+                            loss_dict['total'] = loss_dict['total'] + kd_dict['total']
+                            if 'kd' not in loss_components:
+                                loss_components['kd'] = 0.0
+                            loss_components['kd'] += kd_dict['total'].item() / images.shape[0]
+                
                 total_batch_loss = total_batch_loss + loss_dict['total'] / images.shape[0]
                 loss_components['cls'] += loss_dict['cls'].item() / images.shape[0]
                 loss_components['reg'] += loss_dict['reg'].item() / images.shape[0]
@@ -361,7 +410,8 @@ def run_overnight_training(
                 s_per_b = interval / 50 if (batch_idx + 1) % 50 == 0 else (interval / max(1, (batch_idx + 1) % 50))
                 last_log_time = time.time()
                 cur_lr = trainer.optimizer.param_groups[0]['lr']
-                print(f"  [Pass {current_pass:2d} | {s_per_b:.3f}s/b] Batch {batch_idx+1:4d}/{batches_per_pass} | lr: {cur_lr:.2e} | loss: {loss_val:.4f} | cls: {loss_components['cls']:.4f} | reg: {loss_components['reg']:.4f}")
+                kd_info = f" | kd: {loss_components.get('kd', 0.0):.4f}" if kd_loss_fn else ""
+                print(f"  [Pass {current_pass:2d} | {s_per_b:.3f}s/b] Batch {batch_idx+1:4d}/{batches_per_pass} | lr: {cur_lr:.2e} | loss: {loss_val:.4f} | cls: {loss_components['cls']:.4f} | reg: {loss_components['reg']:.4f}{kd_info}")
                 
             if device.type == 'mps' and (batch_idx + 1) % 100 == 0:
                 torch.mps.empty_cache()
@@ -466,6 +516,9 @@ if __name__ == '__main__':
     parser.add_argument('--pretrained-source', type=str, default='coco_v2', choices=['coco_v2', 'maskrcnn_coco_v2', 'imagenet'], help='Pretrained weights source (default: coco_v2)')
     parser.add_argument('--init-head-from', type=str, default=None, help='Transfer neck/head weights from specified checkpoint')
     parser.add_argument('--ckpt-prefix', type=str, default=None, help='Checkpoint and history filename prefix (default: auto)')
+    parser.add_argument('--teacher-cache', type=str, default=None, help='Path to offline teacher pseudo-labels JSON')
+    parser.add_argument('--kd-cls-weight', type=float, default=0.5, help='Distillation classification loss weight (default: 0.5)')
+    parser.add_argument('--kd-reg-weight', type=float, default=0.25, help='Distillation regression loss weight (default: 0.25)')
     args = parser.parse_args()
 
     run_overnight_training(
@@ -494,4 +547,7 @@ if __name__ == '__main__':
         pretrained_source=args.pretrained_source,
         init_head_from=args.init_head_from,
         ckpt_prefix=args.ckpt_prefix,
+        teacher_cache_path=args.teacher_cache,
+        kd_cls_weight=args.kd_cls_weight,
+        kd_reg_weight=args.kd_reg_weight,
     )

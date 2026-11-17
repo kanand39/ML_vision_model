@@ -50,6 +50,7 @@ def create_train_dataloader(
     rfs_threshold: float = 0.10,
     seed: int = 42,
     dataset_split: str = "2007_train",
+    teacher_cache_path: str = None,
 ) -> DataLoader:
     """
     Create training DataLoader.
@@ -73,7 +74,9 @@ def create_train_dataloader(
     kwargs = {'transform': transform}
     if data_dir:
         kwargs['root'] = data_dir
-    
+    if teacher_cache_path is not None:
+        kwargs['teacher_cache_path'] = teacher_cache_path
+        
     if dataset_split in ("07train_12trainval", "clean_0712"):
         # Clean benchmark protocol: 2007 train (2,501) + 2012 trainval (11,540) = 14,041 images
         # Leaving VOC2007 val (2,510 images) completely untouched as a clean, uncontaminated dev set

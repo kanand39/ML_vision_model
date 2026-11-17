@@ -45,12 +45,23 @@ class VOCDataset(Dataset):
         transform=None,
         download: bool = True,
         keep_difficult: bool = False,
+        teacher_cache_path: str = None,
     ):
         self.root = root or str(DATA_DIR)
         self.transform = transform
         self.image_set = image_set
         self.year = year
         self.keep_difficult = keep_difficult
+        self.teacher_cache = None
+        if teacher_cache_path is not None:
+            cache_p = Path(teacher_cache_path)
+            if cache_p.exists():
+                import json
+                print(f"📖 Loading teacher cache from {cache_p} for VOC{year} ({image_set})...")
+                with open(cache_p) as f:
+                    self.teacher_cache = json.load(f)
+            else:
+                print(f"⚠️ Teacher cache path not found: {cache_p}")
         
         # Download and load VOC
         self.voc = VOCDetection(
@@ -80,6 +91,20 @@ class VOCDataset(Dataset):
         # Parse annotation
         target = self._parse_annotation(annotation)
         target['image_id'] = idx
+
+        # Attach teacher pseudo-labels if available
+        if self.teacher_cache is not None:
+            img_stem = Path(self.voc.images[idx]).stem
+            key = f"{self.year}_{img_stem}"
+            t_data = self.teacher_cache.get(key, None)
+            if t_data is not None and len(t_data.get("boxes", [])) > 0:
+                target['teacher_boxes'] = torch.as_tensor(t_data["boxes"], dtype=torch.float32)
+                target['teacher_scores'] = torch.as_tensor(t_data["scores"], dtype=torch.float32)
+                target['teacher_labels'] = torch.as_tensor(t_data["labels"], dtype=torch.long)
+            else:
+                target['teacher_boxes'] = torch.zeros((0, 4), dtype=torch.float32)
+                target['teacher_scores'] = torch.zeros((0,), dtype=torch.float32)
+                target['teacher_labels'] = torch.zeros((0,), dtype=torch.long)
         
         # Apply transforms
         if self.transform is not None:

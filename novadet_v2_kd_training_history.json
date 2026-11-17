@@ -1,0 +1,24 @@
+[
+  {
+    "pass": 7,
+    "avg_loss": 0.394609332221573,
+    "dev_mAP_11point": 0.8517104824299088,
+    "dev_mAP_raw": 0.8330485357282246,
+    "dev_mAP_ema": 0.8517104824299088,
+    "dev_mAP_continuous": 0.8916197332666039,
+    "fps": 5.622004975804607,
+    "pass_duration_min": 273.74394875367483,
+    "is_best": false
+  },
+  {
+    "pass": 8,
+    "avg_loss": 0.3678554898423726,
+    "dev_mAP_11point": 0.8394572844783526,
+    "dev_mAP_raw": 0.8355015154848651,
+    "dev_mAP_ema": 0.8394572844783526,
+    "dev_mAP_continuous": 0.8778572038638262,
+    "fps": 13.070616507886124,
+    "pass_duration_min": 1198.2991664171218,
+    "is_best": false
+  }
+]
