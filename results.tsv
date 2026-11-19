@@ -193,4 +193,6 @@ experiment	commit	mAP	val_loss	fps	status	description
 191	7a2d838	0.860987	0.262895	16.60	KEEP	Exp 191: NovaDet-Pro (MaskRCNN_v2 @ 640px) Pass 4 Official Test Benchmark (0.8610 11p / 0.9079 Cont @ 16.6 FPS)
 192	7a2d838	0.868893	0.262895	7.83	KEEP	Exp 192: 2-Basin WBF Ensemble (FasterRCNN_v2 + MaskRCNN_v2 @ 640px, 2-view) Official Test (0.8689 11p / 0.9207 Cont @ 7.8 FPS)
 193	7a2d838	0.871891	0.262895	4.13	KEEP	Exp 193: 2-Basin WBF Ensemble + Flips (640px, 4-view) Official Test (0.8719 11p / 0.9247 Cont @ 4.1 FPS)
+194	3edc203	0.851710	0.394609	23.35	DISCARD	Exp 194: Cross-Basin KD Pass 7 (576px) Dev Eval (0.8517 11p / 0.8916 Cont; pottedplant +4.87% to 69.64%)
+195	3edc203	0.859500	0.251663	23.35	KEEP	Exp 195: WiSE-FT Basin Soup (0.5*v2_best + 0.5*kd_pass7 @ 576px) Official Test (0.8595 11p / 0.9030 Cont @ 23.35 FPS Fwd)
 

@@ -389,16 +389,105 @@ class NovaDet(nn.Module):
         
         return model, checkpoint
     
-    def export_torchscript(self, path: str, image_size: int = 512):
-        """Export model as TorchScript for deployment."""
+    def _prepare_for_export(self, image_size: int, fuse: bool, fp16: bool):
+        """Prepare a flat-output export wrapper with optional Conv+BN fusion and FP16 cast."""
         self.eval()
+        if fuse:
+            self.fuse()
+
+        class _ExportWrapper(nn.Module):
+            """Flattens dict predictions into a static 15-tensor tuple (cls, bbox, centerness across P3-P7)."""
+            def __init__(self, core: nn.Module):
+                super().__init__()
+                self.core = core
+
+            def forward(self, images: torch.Tensor):
+                preds = self.core(images)
+                return (
+                    tuple(preds['cls_logits'])
+                    + tuple(preds['bbox_pred'])
+                    + tuple(preds['centerness'])
+                )
+
+        wrapper = _ExportWrapper(self).eval()
         device = next(self.parameters()).device
-        dummy = torch.randn(1, 3, image_size, image_size, device=device)
-        
-        # Trace the forward pass only (not predict, since it has dynamic control flow)
-        traced = torch.jit.trace(self, dummy)
+        dtype = torch.float16 if fp16 else torch.float32
+        if fp16:
+            wrapper = wrapper.half()
+        dummy = torch.randn(1, 3, image_size, image_size, device=device, dtype=dtype)
+        return wrapper, dummy
+
+    def export_torchscript(
+        self,
+        path: str,
+        image_size: int = 576,
+        fuse: bool = True,
+        fp16: bool = False,
+    ) -> str:
+        """
+        Export model as TorchScript (.pt) with optional Conv+BN fusion and FP16 precision.
+
+        Args:
+            path: Output .pt file path.
+            image_size: Input square resolution (default: 576).
+            fuse: Fuse Conv2d+BatchNorm2d layers before tracing (default: True).
+            fp16: Cast weights and inputs to float16 for 2x smaller artifacts (default: False).
+        """
+        wrapper, dummy = self._prepare_for_export(image_size=image_size, fuse=fuse, fp16=fp16)
+        with torch.no_grad():
+            traced = torch.jit.trace(wrapper, dummy)
         traced.save(path)
-        print(f"Exported TorchScript model to {path}")
+        print(f"Exported TorchScript model to {path} (fuse={fuse}, fp16={fp16})")
+        return path
+
+    def export_onnx(
+        self,
+        path: str,
+        image_size: int = 576,
+        fuse: bool = True,
+        fp16: bool = False,
+        opset_version: int = 17,
+    ) -> str:
+        """
+        Export model to ONNX (.onnx) with dynamic batch axis, Conv+BN fusion, and optional FP16.
+
+        Args:
+            path: Output .onnx file path.
+            image_size: Input square resolution (default: 576).
+            fuse: Fuse Conv2d+BatchNorm2d layers before export (default: True).
+            fp16: Cast weights and inputs to float16 (default: False).
+            opset_version: ONNX opset version (default: 17).
+        """
+        import importlib.util
+        if importlib.util.find_spec("onnx") is None:
+            raise ImportError(
+                "ONNX export requires the 'onnx' package. Install with: pip install onnx onnxruntime"
+            )
+
+        wrapper, dummy = self._prepare_for_export(image_size=image_size, fuse=fuse, fp16=fp16)
+        levels = [f"p{i}" for i in range(3, 3 + len(self.strides))]
+        output_names = (
+            [f"cls_{lv}" for lv in levels]
+            + [f"bbox_{lv}" for lv in levels]
+            + [f"ctr_{lv}" for lv in levels]
+        )
+        dynamic_axes = {"images": {0: "batch"}}
+        for name in output_names:
+            dynamic_axes[name] = {0: "batch"}
+
+        with torch.no_grad():
+            torch.onnx.export(
+                wrapper,
+                dummy,
+                path,
+                input_names=["images"],
+                output_names=output_names,
+                dynamic_axes=dynamic_axes,
+                opset_version=opset_version,
+                do_constant_folding=True,
+                dynamo=False,
+            )
+        print(f"Exported ONNX model to {path} (opset={opset_version}, fuse={fuse}, fp16={fp16})")
         return path
     
     def load_head_from_checkpoint(self, checkpoint_path: str):
