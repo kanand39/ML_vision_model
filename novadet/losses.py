@@ -580,3 +580,92 @@ class CombinedDetectionLoss(nn.Module):
             'reg': reg_loss.detach(),
             'ctr': ctr_loss.detach(),
         }
+
+
+class CrossBasinDistillationLoss(nn.Module):
+    """
+    Cross-Basin Distillation Loss: transfers 4-view 2-basin ensemble consensus into student.
+
+    Combines:
+    1. QFL-KD: Smooth Quality Focal Loss matching student sigmoid logits against teacher
+       confidence-scaled continuous targets.
+    2. CIoU-KD: Bounding box localization regression against teacher consensus boxes,
+       weighted by teacher detection confidence.
+    """
+
+    def __init__(
+        self,
+        num_classes: int = 20,
+        cls_weight: float = 0.5,
+        reg_weight: float = 0.25,
+        gamma: float = 2.0,
+    ):
+        super().__init__()
+        self.num_classes = num_classes
+        self.cls_weight = cls_weight
+        self.reg_weight = reg_weight
+        self.gamma = gamma
+        self.ciou_loss_none = CIoULoss(reduction='none')
+
+    def forward(
+        self,
+        pred_logits: torch.Tensor,
+        pred_bboxes: torch.Tensor,
+        assigned_teacher_boxes: torch.Tensor,
+        assigned_teacher_scores: torch.Tensor,
+        assigned_teacher_labels: torch.Tensor,
+        fg_mask: torch.Tensor,
+    ) -> dict[str, torch.Tensor]:
+        """
+        Compute distillation loss.
+
+        Args:
+            pred_logits: (N, num_classes) Student classification raw logits
+            pred_bboxes: (N, 4) Student decoded bounding boxes [x1, y1, x2, y2]
+            assigned_teacher_boxes: (N, 4) Matched teacher target boxes
+            assigned_teacher_scores: (N,) Teacher detection confidence scores in [0, 1]
+            assigned_teacher_labels: (N,) Teacher class labels (0 to num_classes-1)
+            fg_mask: (N,) Boolean foreground mask
+
+        Returns:
+            Dict containing 'total', 'cls_kd', and 'reg_kd'
+        """
+        device = pred_logits.device
+        N = pred_logits.shape[0]
+
+        # 1. Soft Classification Distillation (QFL-KD)
+        # Target matrix starts at 0.0 (soft negative background penalty)
+        soft_targets = torch.zeros_like(pred_logits)
+        num_fg = fg_mask.sum().item()
+
+        if num_fg > 0:
+            fg_idx = torch.where(fg_mask)[0]
+            fg_labels = assigned_teacher_labels[fg_mask].long()
+            fg_scores = assigned_teacher_scores[fg_mask].clamp(min=0.01, max=1.0)
+            soft_targets[fg_idx, fg_labels] = fg_scores
+
+            # Quality Focal Loss formulation: |target - sigmoid(logits)|^gamma * BCEWithLogits
+            p = torch.sigmoid(pred_logits)
+            focal_mod = torch.abs(soft_targets - p) ** self.gamma
+            bce = F.binary_cross_entropy_with_logits(pred_logits, soft_targets, reduction='none')
+            cls_kd = (focal_mod * bce).sum() / max(num_fg, 1)
+
+            # 2. Regression Distillation (CIoU-KD on foreground anchors)
+            ciou_per_box = self.ciou_loss_none(
+                pred_bboxes[fg_mask],
+                assigned_teacher_boxes[fg_mask],
+            )
+            reg_weights = assigned_teacher_scores[fg_mask]
+            weight_sum = reg_weights.sum().clamp(min=1e-4)
+            reg_kd = (ciou_per_box * reg_weights).sum() / weight_sum
+        else:
+            cls_kd = pred_logits.sum() * 0.0
+            reg_kd = pred_bboxes.sum() * 0.0
+
+        total = self.cls_weight * cls_kd + self.reg_weight * reg_kd
+        return {
+            'total': total,
+            'cls_kd': cls_kd,
+            'reg_kd': reg_kd,
+        }
+

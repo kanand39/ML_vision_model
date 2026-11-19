@@ -54,6 +54,127 @@ def decode_boxes(points: torch.Tensor, distances: torch.Tensor) -> torch.Tensor:
     return torch.stack([x1, y1, x2, y2], dim=1)
 
 
+def batched_soft_nms(
+    boxes: torch.Tensor,
+    scores: torch.Tensor,
+    labels: torch.Tensor,
+    method: str = "gaussian",
+    iou_threshold: float = 0.5,
+    sigma: float = 0.5,
+    min_score: float = 0.001,
+    max_detections: int = 100,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """
+    Class-aware Soft-NMS (Bodla et al., ICCV 2017).
+    
+    Rather than hard-deleting overlapping proposals, decays their confidence scores:
+    - 'gaussian': s_i = s_i * exp(- iou^2 / sigma)
+    - 'linear': s_i = s_i * (1 - iou) if iou >= iou_threshold else s_i
+    
+    Args:
+        boxes: (N, 4) in [x1, y1, x2, y2]
+        scores: (N,) confidence scores
+        labels: (N,) class labels
+        method: 'gaussian' or 'linear'
+        iou_threshold: Threshold for linear decay
+        sigma: Variance parameter for gaussian decay (typically 0.3 - 0.7)
+        min_score: Filter out candidates decayed below this threshold
+        max_detections: Maximum detections to return
+        
+    Returns:
+        (keep_boxes, keep_scores, keep_labels)
+    """
+    if boxes.numel() == 0:
+        return boxes, scores, labels
+
+    unique_labels = torch.unique(labels)
+    final_boxes = []
+    final_scores = []
+    final_labels = []
+
+    for cls in unique_labels:
+        cls_mask = labels == cls
+        cls_boxes = boxes[cls_mask].clone()
+        cls_scores = scores[cls_mask].clone()
+
+        # Sort descending by score
+        order = cls_scores.argsort(descending=True)
+        cls_boxes = cls_boxes[order]
+        cls_scores = cls_scores[order]
+
+        selected_boxes = []
+        selected_scores = []
+
+        # Iterate through detections of this class
+        while cls_boxes.shape[0] > 0 and len(selected_boxes) < max_detections:
+            # Pick highest score
+            b_top = cls_boxes[0:1]
+            s_top = cls_scores[0]
+            selected_boxes.append(b_top)
+            selected_scores.append(s_top)
+
+            if cls_boxes.shape[0] == 1:
+                break
+
+            # Compute IoU with remaining boxes
+            remaining_boxes = cls_boxes[1:]
+            remaining_scores = cls_scores[1:]
+
+            area_top = (b_top[:, 2] - b_top[:, 0]) * (b_top[:, 3] - b_top[:, 1])
+            area_rem = (remaining_boxes[:, 2] - remaining_boxes[:, 0]) * (remaining_boxes[:, 3] - remaining_boxes[:, 1])
+
+            inter_x1 = torch.max(b_top[:, 0], remaining_boxes[:, 0])
+            inter_y1 = torch.max(b_top[:, 1], remaining_boxes[:, 1])
+            inter_x2 = torch.min(b_top[:, 2], remaining_boxes[:, 2])
+            inter_y2 = torch.min(b_top[:, 3], remaining_boxes[:, 3])
+
+            inter_area = (inter_x2 - inter_x1).clamp(min=0) * (inter_y2 - inter_y1).clamp(min=0)
+            union_area = area_top + area_rem - inter_area
+            ious = inter_area / (union_area + 1e-7)
+
+            if method == "gaussian":
+                weights = torch.exp(-(ious ** 2) / max(sigma, 1e-5))
+                remaining_scores = remaining_scores * weights
+            elif method == "linear":
+                weights = torch.where(ious >= iou_threshold, 1.0 - ious, torch.ones_like(ious))
+                remaining_scores = remaining_scores * weights
+            else:
+                raise ValueError(f"Unknown soft-NMS method: {method}")
+
+            # Filter low scores
+            valid_mask = remaining_scores > min_score
+            if not valid_mask.any():
+                break
+
+            cls_boxes = remaining_boxes[valid_mask]
+            cls_scores = remaining_scores[valid_mask]
+
+            # Re-sort remaining by updated score
+            new_order = cls_scores.argsort(descending=True)
+            cls_boxes = cls_boxes[new_order]
+            cls_scores = cls_scores[new_order]
+
+        if len(selected_boxes) > 0:
+            final_boxes.append(torch.cat(selected_boxes, dim=0))
+            final_scores.append(torch.stack(selected_scores, dim=0))
+            final_labels.append(torch.full((len(selected_scores),), cls.item(), dtype=labels.dtype, device=labels.device))
+
+    if len(final_boxes) == 0:
+        return (
+            torch.zeros((0, 4), device=boxes.device),
+            torch.zeros((0,), device=scores.device),
+            torch.zeros((0,), dtype=torch.long, device=labels.device),
+        )
+
+    cat_boxes = torch.cat(final_boxes, dim=0)
+    cat_scores = torch.cat(final_scores, dim=0)
+    cat_labels = torch.cat(final_labels, dim=0)
+
+    # Sort across all classes and truncate to max_detections
+    final_order = cat_scores.argsort(descending=True)[:max_detections]
+    return cat_boxes[final_order], cat_scores[final_order], cat_labels[final_order]
+
+
 def postprocess_detections(
     cls_logits_list: list[torch.Tensor],
     bbox_pred_list: list[torch.Tensor],
@@ -65,6 +186,9 @@ def postprocess_detections(
     max_detections: int = 100,
     pre_nms_top_k: int = 1000,
     centerness_power: float = 0.25,
+    nms_mode: str = "hard",
+    soft_nms_sigma: float = 0.5,
+    soft_nms_min_score: float = 0.001,
 ) -> list[dict[str, torch.Tensor]]:
     """
     Post-process model outputs into final detections.
@@ -80,6 +204,9 @@ def postprocess_detections(
         max_detections: Maximum number of detections per image
         pre_nms_top_k: Max candidates before NMS
         centerness_power: Exponent for centerness weighting (default: 0.25, cls_power = 1 - centerness_power)
+        nms_mode: "hard" (default torchvision batched_nms), "soft_gaussian", or "soft_linear"
+        soft_nms_sigma: Variance parameter for gaussian soft-NMS (default: 0.5)
+        soft_nms_min_score: Minimum post-decay score cutoff for soft-NMS
     
     Returns:
         List of dicts per image with 'boxes', 'scores', 'labels'
@@ -160,16 +287,32 @@ def postprocess_detections(
         all_scores = torch.cat(all_scores, dim=0)
         all_labels = torch.cat(all_labels, dim=0)
         
-        # Batched NMS (class-aware)
-        keep = torchvision.ops.batched_nms(all_boxes, all_scores, all_labels, nms_threshold)
-        
-        # Keep top-K
-        keep = keep[:max_detections]
-        
-        results.append({
-            'boxes': all_boxes[keep],
-            'scores': all_scores[keep],
-            'labels': all_labels[keep],
-        })
+        # NMS dispatch
+        if nms_mode in ("soft_gaussian", "soft_linear"):
+            method = "gaussian" if nms_mode == "soft_gaussian" else "linear"
+            k_boxes, k_scores, k_labels = batched_soft_nms(
+                all_boxes,
+                all_scores,
+                all_labels,
+                method=method,
+                iou_threshold=nms_threshold,
+                sigma=soft_nms_sigma,
+                min_score=soft_nms_min_score,
+                max_detections=max_detections,
+            )
+            results.append({
+                'boxes': k_boxes,
+                'scores': k_scores,
+                'labels': k_labels,
+            })
+        else:
+            # Default: Batched hard NMS (class-aware)
+            keep = torchvision.ops.batched_nms(all_boxes, all_scores, all_labels, nms_threshold)
+            keep = keep[:max_detections]
+            results.append({
+                'boxes': all_boxes[keep],
+                'scores': all_scores[keep],
+                'labels': all_labels[keep],
+            })
     
     return results

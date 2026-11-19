@@ -45,12 +45,23 @@ class VOCDataset(Dataset):
         transform=None,
         download: bool = True,
         keep_difficult: bool = False,
+        teacher_cache_path: str = None,
     ):
         self.root = root or str(DATA_DIR)
         self.transform = transform
         self.image_set = image_set
         self.year = year
         self.keep_difficult = keep_difficult
+        self.teacher_cache = None
+        if teacher_cache_path is not None:
+            cache_p = Path(teacher_cache_path)
+            if cache_p.exists():
+                import json
+                print(f"📖 Loading teacher cache from {cache_p} for VOC{year} ({image_set})...")
+                with open(cache_p) as f:
+                    self.teacher_cache = json.load(f)
+            else:
+                print(f"⚠️ Teacher cache path not found: {cache_p}")
         
         # Download and load VOC
         self.voc = VOCDetection(
@@ -80,6 +91,20 @@ class VOCDataset(Dataset):
         # Parse annotation
         target = self._parse_annotation(annotation)
         target['image_id'] = idx
+
+        # Attach teacher pseudo-labels if available
+        if self.teacher_cache is not None:
+            img_stem = Path(self.voc.images[idx]).stem
+            key = f"{self.year}_{img_stem}"
+            t_data = self.teacher_cache.get(key, None)
+            if t_data is not None and len(t_data.get("boxes", [])) > 0:
+                target['teacher_boxes'] = torch.as_tensor(t_data["boxes"], dtype=torch.float32)
+                target['teacher_scores'] = torch.as_tensor(t_data["scores"], dtype=torch.float32)
+                target['teacher_labels'] = torch.as_tensor(t_data["labels"], dtype=torch.long)
+            else:
+                target['teacher_boxes'] = torch.zeros((0, 4), dtype=torch.float32)
+                target['teacher_scores'] = torch.zeros((0,), dtype=torch.float32)
+                target['teacher_labels'] = torch.zeros((0,), dtype=torch.long)
         
         # Apply transforms
         if self.transform is not None:
@@ -144,12 +169,45 @@ class VOCDataset(Dataset):
         target = self._parse_annotation(annotation)
         target['image_id'] = idx
         return image, target
+
+    def get_labels(self, idx: int) -> list[int]:
+        """Parse only XML class labels for idx without loading PIL image from disk."""
+        xml_path = self.voc.annotations[idx]
+        root = ET.parse(xml_path).getroot()
+        labels = []
+        for obj in root.findall("object"):
+            diff_el = obj.find("difficult")
+            is_diff = int(diff_el.text) if diff_el is not None and diff_el.text else 0
+            if is_diff == 1 and not self.keep_difficult:
+                continue
+            name_el = obj.find("name")
+            if name_el is not None and name_el.text in self.CLASS_TO_IDX:
+                labels.append(self.CLASS_TO_IDX[name_el.text])
+        return labels
     
     def get_class_name(self, label_idx: int) -> str:
         """Get class name from 1-indexed label."""
         if 1 <= label_idx <= len(VOC_CLASSES):
             return VOC_CLASSES[label_idx - 1]
         return "unknown"
+
+
+def _get_sample_labels(dataset, idx: int) -> list[int]:
+    """Recursively retrieve class labels for idx without decoding image pixels when possible."""
+    if hasattr(dataset, "get_labels"):
+        return dataset.get_labels(idx)
+    if isinstance(dataset, ConcatDataset):
+        if idx < 0:
+            if -idx > len(dataset):
+                raise ValueError("absolute value of index should not exceed dataset length")
+            idx = len(dataset) + idx
+        dataset_idx = bisect.bisect_right(dataset.cumulative_sizes, idx)
+        sample_idx = idx if dataset_idx == 0 else idx - dataset.cumulative_sizes[dataset_idx - 1]
+        return _get_sample_labels(dataset.datasets[dataset_idx], sample_idx)
+    if hasattr(dataset, "dataset"):
+        return _get_sample_labels(dataset.dataset, idx)
+    _, target = _get_raw_sample(dataset, idx)
+    return target["labels"].tolist() if "labels" in target else []
 
 
 def _get_raw_sample(dataset, idx: int) -> tuple[Image.Image, dict]:

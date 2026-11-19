@@ -34,18 +34,26 @@ def main():
     parser.add_argument("--batch-size", type=int, default=8, help="Batch size for evaluation")
     parser.add_argument("--score-threshold", type=float, default=0.035, help="Confidence threshold before NMS")
     parser.add_argument("--nms-threshold", type=float, default=0.5, help="IoU threshold for NMS")
+    parser.add_argument("--nms-mode", type=str, choices=["hard", "soft_gaussian", "soft_linear"], default="hard", help="NMS mode")
+    parser.add_argument("--soft-nms-sigma", type=float, default=0.5, help="Sigma variance for gaussian soft-NMS")
+    parser.add_argument("--soft-nms-min-score", type=float, default=0.001, help="Min score cutoff after soft-NMS decay")
+    parser.add_argument("--tta", action="store_true", help="Enable Test-Time Augmentation (multi-scale flip + WBF)")
+    parser.add_argument("--tta-scales", type=int, nargs="+", default=[512, 576, 640], help="Scales for TTA")
     parser.add_argument("--max-batches", type=int, default=None, help="Limit number of evaluation batches")
     args = parser.parse_args()
 
     device = torch.device(get_device())
 
-    # Find checkpoint
+    # Find checkpoint (prioritize v2 WiSE-FT / v2 champion, fallback to legacy best or latest)
     if args.checkpoint:
         ckpt_path = Path(args.checkpoint)
     else:
-        best = Path(CHECKPOINT_DIR) / "novadet_best.pt"
-        latest = Path(CHECKPOINT_DIR) / "novadet_latest.pt"
-        ckpt_path = best if best.exists() else latest
+        ckpt_path = Path(CHECKPOINT_DIR) / "novadet_latest.pt"
+        for name in ("novadet_v2_wise_ft.pt", "novadet_v2_best.pt", "novadet_best.pt", "novadet_latest.pt"):
+            candidate = Path(CHECKPOINT_DIR) / name
+            if candidate.exists():
+                ckpt_path = candidate
+                break
 
     if not ckpt_path.exists():
         print(f"❌ No checkpoint found at {ckpt_path}. Train the model first.")
@@ -60,6 +68,19 @@ def main():
     print(f"📂 Loading checkpoint: {ckpt_path}...")
     model, checkpoint = NovaDet.load_checkpoint(str(ckpt_path), device=device)
     model.eval()
+
+    if args.tta:
+        from novadet.tta import TTAModel
+        print(f"✨ Test-Time Augmentation (TTA) active: Scales {args.tta_scales} + Flips + WBF")
+        model = TTAModel(
+            base_model=model,
+            scales=args.tta_scales,
+            flips=True,
+            iou_threshold=args.nms_threshold,
+            score_threshold=args.score_threshold,
+            nms_mode=args.nms_mode,
+            soft_nms_sigma=args.soft_nms_sigma,
+        )
 
     print(f"📦 Loading VOC2007 '{args.split}' dataloader...")
     if args.split == "test":
@@ -88,6 +109,9 @@ def main():
         centerness_power=0.0,
         device=device,
         use_07_metric=True,
+        nms_mode=args.nms_mode,
+        soft_nms_sigma=args.soft_nms_sigma,
+        soft_nms_min_score=args.soft_nms_min_score,
     )
 
     t0 = time.time()

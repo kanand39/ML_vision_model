@@ -347,12 +347,25 @@ class TaskAlignedAssigner:
     
     Computes alignment metric t = s^alpha * IoU^beta between model predictions
     and ground-truth boxes to dynamically align classification and localization.
+    Supports scale-aware alignment exponent to prevent small object assignment suppression.
     """
-    def __init__(self, topk: int = 13, alpha: float = 1.0, beta: float = 6.0, num_classes: int = 20):
+    def __init__(
+        self,
+        topk: int = 13,
+        alpha: float = 1.0,
+        beta: float = 6.0,
+        num_classes: int = 20,
+        use_scale_aware: bool = False,
+        beta_small: float = 3.5,
+        small_area_thresh: float = 4096.0,
+    ):
         self.topk = topk
         self.alpha = alpha
         self.beta = beta
         self.num_classes = num_classes
+        self.use_scale_aware = use_scale_aware
+        self.beta_small = beta_small
+        self.small_area_thresh = small_area_thresh
 
     def assign(
         self,
@@ -388,7 +401,14 @@ class TaskAlignedAssigner:
         cls_scores_gt = pred_scores[:, gt_class_idx]
 
         # 4. Alignment metric: t = s^alpha * IoU^beta
-        alignment_metric = (cls_scores_gt ** self.alpha) * (ious ** self.beta)
+        if self.use_scale_aware:
+            gt_w = (gt_boxes[:, 2] - gt_boxes[:, 0]).clamp(min=0)
+            gt_h = (gt_boxes[:, 3] - gt_boxes[:, 1]).clamp(min=0)
+            gt_areas = gt_w * gt_h
+            betas = torch.where(gt_areas < self.small_area_thresh, self.beta_small, self.beta)
+            alignment_metric = (cls_scores_gt ** self.alpha) * (ious ** betas.unsqueeze(0))
+        else:
+            alignment_metric = (cls_scores_gt ** self.alpha) * (ious ** self.beta)
         alignment_metric = alignment_metric * is_in_gt.float()
 
         # 5. Top-K selection per GT
@@ -527,6 +547,8 @@ class Trainer:
                 alpha=getattr(self.config, 'tal_alpha', 1.0),
                 beta=getattr(self.config, 'tal_beta', 6.0),
                 num_classes=ModelConfig().num_classes,
+                use_scale_aware=getattr(self.config, 'tal_scale_aware', False),
+                beta_small=getattr(self.config, 'tal_beta_small', 3.5),
             )
         elif getattr(self.config, 'use_atss', False):
             self.target_assigner = ATSSAssigner(
@@ -548,6 +570,17 @@ class Trainer:
         self.use_ema = getattr(self.config, 'use_ema', False)
         self.ema = ModelEMA(self.model, decay=getattr(self.config, 'ema_decay', 0.995)) if self.use_ema else None
         
+        # Distillation loss
+        if getattr(self.config, 'use_distillation', False):
+            from novadet.losses import CrossBasinDistillationLoss
+            self.kd_loss_fn = CrossBasinDistillationLoss(
+                num_classes=ModelConfig().num_classes,
+                cls_weight=getattr(self.config, 'kd_cls_weight', 0.5),
+                reg_weight=getattr(self.config, 'kd_reg_weight', 0.25),
+            )
+        else:
+            self.kd_loss_fn = None
+            
         # State
         self.epoch = 0
         self.global_step = 0
@@ -732,6 +765,42 @@ class Trainer:
                         cls_targets, target_boxes, ctr_targets,
                         bbox_dist=bbox_dist, target_dist=target_dist,
                     )
+                    
+                    # Optional Distillation Loss from Teacher Cache
+                    if self.kd_loss_fn is not None and 'teacher_boxes' in targets[img_idx]:
+                        t_boxes = targets[img_idx]['teacher_boxes'].to(self.device)
+                        t_scores = targets[img_idx]['teacher_scores'].to(self.device)
+                        t_labels = targets[img_idx]['teacher_labels'].to(self.device)
+                        
+                        if t_boxes.shape[0] > 0 and isinstance(self.target_assigner, TaskAlignedAssigner):
+                            # Assign teacher targets to student FPN predictions
+                            _, assigned_t_boxes, kd_fg_mask = self.target_assigner.assign(
+                                cls_logits.sigmoid().detach(), pred_boxes.detach(), all_points, t_boxes, t_labels
+                            )
+                            # Get teacher confidence for each assigned foreground anchor
+                            # Note: target_assigner assigns each anchor to the best-matching teacher box
+                            # To weight each anchor by teacher box confidence, match assigned_t_boxes to t_boxes
+                            if kd_fg_mask.sum() > 0:
+                                # Quick IoU or coordinate match to fetch teacher box score
+                                diff = (assigned_t_boxes[kd_fg_mask].unsqueeze(1) - t_boxes.unsqueeze(0)).abs().sum(dim=-1)
+                                best_t_idx = diff.argmin(dim=-1)
+                                assigned_t_scores = torch.zeros(cls_logits.shape[0], device=self.device)
+                                assigned_t_labels = torch.zeros(cls_logits.shape[0], dtype=torch.long, device=self.device)
+                                assigned_t_scores[kd_fg_mask] = t_scores[best_t_idx]
+                                assigned_t_labels[kd_fg_mask] = (t_labels[best_t_idx] - 1).clamp(min=0)  # 0-indexed for logits
+                                
+                                kd_dict = self.kd_loss_fn(
+                                    pred_logits=cls_logits,
+                                    pred_bboxes=pred_boxes,
+                                    assigned_teacher_boxes=assigned_t_boxes,
+                                    assigned_teacher_scores=assigned_t_scores,
+                                    assigned_teacher_labels=assigned_t_labels,
+                                    fg_mask=kd_fg_mask,
+                                )
+                                loss_dict['total'] = loss_dict['total'] + kd_dict['total']
+                                if 'kd' not in batch_loss_dict:
+                                    batch_loss_dict['kd'] = 0.0
+                                batch_loss_dict['kd'] += kd_dict['total'].item() / images.shape[0]
                     
                     total_batch_loss = total_batch_loss + loss_dict['total'] / images.shape[0]
                     for k in batch_loss_dict:

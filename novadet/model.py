@@ -9,7 +9,7 @@ import torch
 import torch.nn as nn
 from pathlib import Path
 
-from novadet.backbone import ResNetBackbone, ConvNeXtBackbone, build_backbone
+from novadet.backbone import ResNetBackbone, ResNet101Backbone, ConvNeXtBackbone, build_backbone
 from novadet.fpn import FPN
 from novadet.attention import MultiScaleAttention
 from novadet.head import FCOSHead
@@ -43,6 +43,7 @@ class NovaDet(nn.Module):
         num_classes: int = 20,
         backbone_type: str = 'resnet50',
         pretrained_backbone: bool = True,
+        pretrained_source: str = 'imagenet',
         fpn_channels: int = 256,
         freeze_backbone_stages: int = 1,
         use_deformable: bool = False,
@@ -70,6 +71,7 @@ class NovaDet(nn.Module):
         use_res_upsample: bool = False,
         use_dfl: bool = False,
         reg_max: int = 16,
+        use_c2_bridge: bool = False,
     ):
         super().__init__()
         
@@ -101,16 +103,19 @@ class NovaDet(nn.Module):
         self.use_res_upsample = use_res_upsample
         self.use_dfl = use_dfl
         self.reg_max = reg_max
+        self.use_c2_bridge = use_c2_bridge
         
         # Backbone
         self.backbone = build_backbone(
             backbone_type=backbone_type,
             pretrained=pretrained_backbone,
+            pretrained_source=pretrained_source,
             freeze_stages=freeze_backbone_stages,
         )
         
-        # FPN: C3-C5 → P3-P7 (with optional bottom-up PANet pathway)
+        # FPN: C3-C5 → P3-P7 (with optional bottom-up PANet pathway and C2 bridge)
         backbone_channels = self.backbone.get_out_channels()
+        c2_channels = getattr(self.backbone, 'OUT_CHANNELS', {}).get('C2', 256)
         self.fpn = FPN(
             in_channels_list=backbone_channels,
             out_channels=fpn_channels,
@@ -119,6 +124,8 @@ class NovaDet(nn.Module):
             use_sppf=use_sppf,
             use_bifpn_skips=use_bifpn_skips,
             use_res_upsample=use_res_upsample,
+            use_c2_bridge=use_c2_bridge,
+            c2_in_channels=c2_channels,
         )
         
         num_levels = self.fpn.get_num_levels()
@@ -193,7 +200,10 @@ class NovaDet(nn.Module):
         score_threshold: float = 0.3,
         nms_threshold: float = 0.5,
         max_detections: int = 100,
-        centerness_power: float = 0.25,
+        centerness_power: float = None,
+        nms_mode: str = "hard",
+        soft_nms_sigma: float = 0.5,
+        soft_nms_min_score: float = 0.001,
     ) -> list[dict[str, torch.Tensor]]:
         """
         Run inference and return post-processed detections.
@@ -204,13 +214,19 @@ class NovaDet(nn.Module):
             score_threshold: Minimum detection confidence
             nms_threshold: NMS IoU threshold
             max_detections: Maximum detections per image
-            centerness_power: Exponent for centerness weighting (default: 0.25)
+            centerness_power: Exponent for centerness weighting (default: 0.0 for TAL, 0.25 for baseline)
+            nms_mode: "hard", "soft_gaussian", or "soft_linear"
+            soft_nms_sigma: Variance parameter for gaussian soft-NMS
+            soft_nms_min_score: Minimum post-decay score cutoff for soft-NMS
         
         Returns:
             List of dicts per image with 'boxes', 'scores', 'labels'
         """
         self.eval()
         
+        if centerness_power is None:
+            centerness_power = 0.0 if getattr(self, 'use_task_aligned', False) else 0.25
+
         if image_sizes is None:
             image_sizes = [(images.shape[2], images.shape[3])] * images.shape[0]
         
@@ -226,10 +242,23 @@ class NovaDet(nn.Module):
             nms_threshold=nms_threshold,
             max_detections=max_detections,
             centerness_power=centerness_power,
+            nms_mode=nms_mode,
+            soft_nms_sigma=soft_nms_sigma,
+            soft_nms_min_score=soft_nms_min_score,
         )
         
         return results
-    
+
+    def fuse(self):
+        """
+        Fuse Conv2d and BatchNorm2d layers across the model for ultra-low latency inference.
+        Eliminates 53 BatchNorm operations in the backbone with mathematically identical output.
+        """
+        self.eval()
+        if hasattr(self.backbone, 'fuse'):
+            self.backbone.fuse()
+        return self
+
     def count_parameters(self) -> dict[str, int]:
         """Count parameters in each component."""
         counts = {
@@ -271,6 +300,7 @@ class NovaDet(nn.Module):
             'use_res_upsample': getattr(self, 'use_res_upsample', False),
             'use_dfl': getattr(self, 'use_dfl', False),
             'reg_max': getattr(self, 'reg_max', 16),
+            'use_c2_bridge': getattr(self, 'use_c2_bridge', False),
             'epoch': epoch,
             'metrics': metrics or {},
         }
@@ -336,7 +366,9 @@ class NovaDet(nn.Module):
         has_dfl = any('dfl_integral' in k for k in checkpoint['model_state_dict'].keys())
         use_dfl = checkpoint.get('use_dfl', has_dfl)
         reg_max = checkpoint.get('reg_max', 16)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head, use_ctr_modulation=use_ctr_modulation, use_cross_task_highway=use_cross_task_highway, scale_gated_highway=scale_gated_highway, use_aniso_refine=use_aniso_refine, use_hierarchical_dense=use_hierarchical_dense, scale_gated_hierarchical=scale_gated_hierarchical, use_aniso_scale=use_aniso_scale, use_res_upsample=use_res_upsample, use_dfl=use_dfl, reg_max=reg_max)
+        has_c2_bridge = any('c2_bridge' in k for k in checkpoint['model_state_dict'].keys())
+        use_c2_bridge = checkpoint.get('use_c2_bridge', has_c2_bridge)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head, use_ctr_modulation=use_ctr_modulation, use_cross_task_highway=use_cross_task_highway, scale_gated_highway=scale_gated_highway, use_aniso_refine=use_aniso_refine, use_hierarchical_dense=use_hierarchical_dense, scale_gated_hierarchical=scale_gated_hierarchical, use_aniso_scale=use_aniso_scale, use_res_upsample=use_res_upsample, use_dfl=use_dfl, reg_max=reg_max, use_c2_bridge=use_c2_bridge)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:
@@ -357,16 +389,105 @@ class NovaDet(nn.Module):
         
         return model, checkpoint
     
-    def export_torchscript(self, path: str, image_size: int = 512):
-        """Export model as TorchScript for deployment."""
+    def _prepare_for_export(self, image_size: int, fuse: bool, fp16: bool):
+        """Prepare a flat-output export wrapper with optional Conv+BN fusion and FP16 cast."""
         self.eval()
+        if fuse:
+            self.fuse()
+
+        class _ExportWrapper(nn.Module):
+            """Flattens dict predictions into a static 15-tensor tuple (cls, bbox, centerness across P3-P7)."""
+            def __init__(self, core: nn.Module):
+                super().__init__()
+                self.core = core
+
+            def forward(self, images: torch.Tensor):
+                preds = self.core(images)
+                return (
+                    tuple(preds['cls_logits'])
+                    + tuple(preds['bbox_pred'])
+                    + tuple(preds['centerness'])
+                )
+
+        wrapper = _ExportWrapper(self).eval()
         device = next(self.parameters()).device
-        dummy = torch.randn(1, 3, image_size, image_size, device=device)
-        
-        # Trace the forward pass only (not predict, since it has dynamic control flow)
-        traced = torch.jit.trace(self, dummy)
+        dtype = torch.float16 if fp16 else torch.float32
+        if fp16:
+            wrapper = wrapper.half()
+        dummy = torch.randn(1, 3, image_size, image_size, device=device, dtype=dtype)
+        return wrapper, dummy
+
+    def export_torchscript(
+        self,
+        path: str,
+        image_size: int = 576,
+        fuse: bool = True,
+        fp16: bool = False,
+    ) -> str:
+        """
+        Export model as TorchScript (.pt) with optional Conv+BN fusion and FP16 precision.
+
+        Args:
+            path: Output .pt file path.
+            image_size: Input square resolution (default: 576).
+            fuse: Fuse Conv2d+BatchNorm2d layers before tracing (default: True).
+            fp16: Cast weights and inputs to float16 for 2x smaller artifacts (default: False).
+        """
+        wrapper, dummy = self._prepare_for_export(image_size=image_size, fuse=fuse, fp16=fp16)
+        with torch.no_grad():
+            traced = torch.jit.trace(wrapper, dummy)
         traced.save(path)
-        print(f"Exported TorchScript model to {path}")
+        print(f"Exported TorchScript model to {path} (fuse={fuse}, fp16={fp16})")
+        return path
+
+    def export_onnx(
+        self,
+        path: str,
+        image_size: int = 576,
+        fuse: bool = True,
+        fp16: bool = False,
+        opset_version: int = 17,
+    ) -> str:
+        """
+        Export model to ONNX (.onnx) with dynamic batch axis, Conv+BN fusion, and optional FP16.
+
+        Args:
+            path: Output .onnx file path.
+            image_size: Input square resolution (default: 576).
+            fuse: Fuse Conv2d+BatchNorm2d layers before export (default: True).
+            fp16: Cast weights and inputs to float16 (default: False).
+            opset_version: ONNX opset version (default: 17).
+        """
+        import importlib.util
+        if importlib.util.find_spec("onnx") is None:
+            raise ImportError(
+                "ONNX export requires the 'onnx' package. Install with: pip install onnx onnxruntime"
+            )
+
+        wrapper, dummy = self._prepare_for_export(image_size=image_size, fuse=fuse, fp16=fp16)
+        levels = [f"p{i}" for i in range(3, 3 + len(self.strides))]
+        output_names = (
+            [f"cls_{lv}" for lv in levels]
+            + [f"bbox_{lv}" for lv in levels]
+            + [f"ctr_{lv}" for lv in levels]
+        )
+        dynamic_axes = {"images": {0: "batch"}}
+        for name in output_names:
+            dynamic_axes[name] = {0: "batch"}
+
+        with torch.no_grad():
+            torch.onnx.export(
+                wrapper,
+                dummy,
+                path,
+                input_names=["images"],
+                output_names=output_names,
+                dynamic_axes=dynamic_axes,
+                opset_version=opset_version,
+                do_constant_folding=True,
+                dynamo=False,
+            )
+        print(f"Exported ONNX model to {path} (opset={opset_version}, fuse={fuse}, fp16={fp16})")
         return path
     
     def load_head_from_checkpoint(self, checkpoint_path: str):
@@ -377,7 +498,7 @@ class NovaDet(nn.Module):
         loaded = 0
         for k, v in src_state.items():
             if k in dst_state and dst_state[k].shape == v.shape:
-                if not k.startswith('backbone.') and not k.startswith('fpn.lateral_convs.'):
+                if not k.startswith('backbone.'):
                     dst_state[k].copy_(v)
                     loaded += 1
         print(f"Loaded {loaded} neck/head parameter tensors from {checkpoint_path}")

@@ -70,6 +70,8 @@ class FPN(nn.Module):
         use_sppf: bool = False,
         use_bifpn_skips: bool = False,
         use_res_upsample: bool = False,
+        use_c2_bridge: bool = False,
+        c2_in_channels: int = 256,
     ):
         super().__init__()
         
@@ -79,6 +81,7 @@ class FPN(nn.Module):
         self.use_sppf = use_sppf
         self.use_bifpn_skips = use_bifpn_skips
         self.use_res_upsample = use_res_upsample
+        self.use_c2_bridge = use_c2_bridge
         
         if use_sppf:
             self.sppf = SPPF(out_channels, out_channels)
@@ -88,6 +91,23 @@ class FPN(nn.Module):
                 nn.Parameter(torch.zeros(1))
                 for _ in range(len(in_channels_list) - 1)
             ])
+
+        if use_c2_bridge:
+            self.c2_bridge = nn.Sequential(
+                nn.Conv2d(c2_in_channels, out_channels, kernel_size=1, bias=False),
+                nn.GroupNorm(min(32, out_channels), out_channels),
+                nn.ReLU(inplace=True),
+                nn.Conv2d(out_channels, out_channels, kernel_size=3, stride=2, padding=1, bias=False),
+                nn.GroupNorm(min(32, out_channels), out_channels),
+                nn.ReLU(inplace=True),
+            )
+            # Semantic Spatial Gate: filters high-frequency background noise using P3 semantics
+            self.c2_gate = nn.Sequential(
+                nn.Conv2d(out_channels, 1, kernel_size=1),
+                nn.Sigmoid(),
+            )
+            # Zero-initialized residual scale for seamless warm-start from trained checkpoints
+            self.gamma_c2 = nn.Parameter(torch.zeros(1))
         
         # Lateral connections (1x1 convolutions)
         self.lateral_convs = nn.ModuleList()
@@ -199,6 +219,12 @@ class FPN(nn.Module):
             output_conv(lateral)
             for output_conv, lateral in zip(self.output_convs, laterals)
         ]
+
+        # C2 -> P3 Gated Feature Bridge (selective spatial detail injection into P3)
+        if self.use_c2_bridge and 'C2' in features:
+            c2_down = self.c2_bridge(features['C2'])
+            spatial_gate = self.c2_gate(outputs[0])
+            outputs[0] = outputs[0] + self.gamma_c2 * (spatial_gate * c2_down)
         
         # Generate extra levels (P6, P7)
         last_feat = feature_list[-1]  # C5 for P6

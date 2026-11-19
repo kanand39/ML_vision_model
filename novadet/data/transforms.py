@@ -38,6 +38,8 @@ class DetectionTransform:
         """Training: augment + resize + normalize."""
         boxes = target['boxes']
         labels = target['labels']
+        has_teacher = 'teacher_boxes' in target
+        t_boxes = target.get('teacher_boxes', None)
         
         orig_w, orig_h = image.size
         
@@ -49,6 +51,11 @@ class DetectionTransform:
                 boxes_flipped[:, 0] = orig_w - boxes[:, 2]
                 boxes_flipped[:, 2] = orig_w - boxes[:, 0]
                 boxes = boxes_flipped
+            if has_teacher and t_boxes.shape[0] > 0:
+                t_flipped = t_boxes.clone()
+                t_flipped[:, 0] = orig_w - t_boxes[:, 2]
+                t_flipped[:, 2] = orig_w - t_boxes[:, 0]
+                t_boxes = t_flipped
         
         # 2. Color jitter
         if random.random() < 0.5:
@@ -59,6 +66,9 @@ class DetectionTransform:
         
         # 3. Resize to target size
         image, boxes = self._resize(image, boxes, self.image_size)
+        if has_teacher and t_boxes.shape[0] > 0:
+            scale = self.image_size / max(orig_w, orig_h)
+            t_boxes = t_boxes * scale
         
         # 4. Convert to tensor and normalize
         image = TF.to_tensor(image)
@@ -71,6 +81,10 @@ class DetectionTransform:
         }
         if 'difficult' in target:
             out_target['difficult'] = target['difficult']
+        if has_teacher:
+            out_target['teacher_boxes'] = t_boxes
+            out_target['teacher_scores'] = target['teacher_scores']
+            out_target['teacher_labels'] = target['teacher_labels']
         
         return image, out_target
     

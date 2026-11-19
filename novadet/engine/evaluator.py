@@ -114,6 +114,9 @@ class Evaluator:
         device: str = None,
         centerness_power: float = 0.25,
         use_07_metric: bool = True,
+        nms_mode: str = "hard",
+        soft_nms_sigma: float = 0.5,
+        soft_nms_min_score: float = 0.001,
     ):
         self.num_classes = num_classes
         self.iou_threshold = iou_threshold
@@ -123,6 +126,9 @@ class Evaluator:
         self.class_names = VOC_CLASSES
         self.centerness_power = centerness_power
         self.use_07_metric = use_07_metric
+        self.nms_mode = nms_mode
+        self.soft_nms_sigma = soft_nms_sigma
+        self.soft_nms_min_score = soft_nms_min_score
     
     @torch.no_grad()
     def evaluate(self, model, dataloader, max_batches: int = None) -> dict:
@@ -178,6 +184,9 @@ class Evaluator:
                 score_threshold=self.score_threshold,
                 nms_threshold=self.nms_threshold,
                 centerness_power=self.centerness_power,
+                nms_mode=self.nms_mode,
+                soft_nms_sigma=self.soft_nms_sigma,
+                soft_nms_min_score=self.soft_nms_min_score,
             )
             
             if self.device.type == 'mps':

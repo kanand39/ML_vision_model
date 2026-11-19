@@ -1,0 +1,68 @@
+[
+  {
+    "pass": 1,
+    "avg_loss": 0.3645112329021869,
+    "dev_mAP_11point": 0.8295473586376166,
+    "dev_mAP_raw": 0.8295473586376166,
+    "dev_mAP_ema": 0.6391857816338145,
+    "dev_mAP_continuous": 0.8649743564928698,
+    "fps": 18.65494128200434,
+    "pass_duration_min": 47.98209584951401,
+    "is_best": true
+  },
+  {
+    "pass": 2,
+    "avg_loss": 0.2647562133080048,
+    "dev_mAP_11point": 0.8440075192748082,
+    "dev_mAP_raw": 0.8440075192748082,
+    "dev_mAP_ema": 0.8282324872273567,
+    "dev_mAP_continuous": 0.8825940564919291,
+    "fps": 20.118610529210123,
+    "pass_duration_min": 60.4589860479037,
+    "is_best": true
+  },
+  {
+    "pass": 3,
+    "avg_loss": 0.2883745669793754,
+    "dev_mAP_11point": 0.8484912062367826,
+    "dev_mAP_raw": 0.8473316274781671,
+    "dev_mAP_ema": 0.8484912062367826,
+    "dev_mAP_continuous": 0.8880332775354812,
+    "fps": 18.23477445446227,
+    "pass_duration_min": 53.1325723528862,
+    "is_best": true
+  },
+  {
+    "pass": 4,
+    "avg_loss": 0.2695015963186456,
+    "dev_mAP_11point": 0.8548603734697953,
+    "dev_mAP_raw": 0.8548603734697953,
+    "dev_mAP_ema": 0.8545179784899979,
+    "dev_mAP_continuous": 0.8939742580500498,
+    "fps": 17.993972449342245,
+    "pass_duration_min": 54.38347566525142,
+    "is_best": true
+  },
+  {
+    "pass": 5,
+    "avg_loss": 0.2592336794944873,
+    "dev_mAP_11point": 0.8562893542769693,
+    "dev_mAP_raw": 0.854952295623699,
+    "dev_mAP_ema": 0.8562893542769693,
+    "dev_mAP_continuous": 0.8982047621886462,
+    "fps": 20.326735618822426,
+    "pass_duration_min": 52.352204485734305,
+    "is_best": true
+  },
+  {
+    "pass": 6,
+    "avg_loss": 0.25166342880190357,
+    "dev_mAP_11point": 0.8567083309896274,
+    "dev_mAP_raw": 0.8558101853701396,
+    "dev_mAP_ema": 0.8567083309896274,
+    "dev_mAP_continuous": 0.8991841606292716,
+    "fps": 12.496574402678235,
+    "pass_duration_min": 52.52680231730143,
+    "is_best": true
+  }
+]

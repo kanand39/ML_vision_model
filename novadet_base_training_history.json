@@ -1,0 +1,110 @@
+[
+  {
+    "pass": 1,
+    "avg_loss": 0.6423654828825568,
+    "dev_mAP_11point": 0.6773801111321427,
+    "dev_mAP_continuous": 0.6936866860561238,
+    "fps": 14.072119001415825,
+    "pass_duration_min": 57.699704432487486,
+    "is_best": true
+  },
+  {
+    "pass": 2,
+    "avg_loss": 0.47001771864048775,
+    "dev_mAP_11point": 0.7502402926310452,
+    "dev_mAP_continuous": 0.7742355330118107,
+    "fps": 13.072426214903384,
+    "pass_duration_min": 835.6244405508041,
+    "is_best": true
+  },
+  {
+    "pass": 3,
+    "avg_loss": 0.42727522804186896,
+    "dev_mAP_11point": 0.7762081001440281,
+    "dev_mAP_continuous": 0.8052084051693009,
+    "fps": 13.731754416362083,
+    "pass_duration_min": 61.01183455387751,
+    "is_best": true
+  },
+  {
+    "pass": 4,
+    "avg_loss": 0.4045120896055148,
+    "dev_mAP_11point": 0.7914763555387734,
+    "dev_mAP_continuous": 0.8224683286573999,
+    "fps": 14.590982766075385,
+    "pass_duration_min": 57.843657600879666,
+    "is_best": true
+  },
+  {
+    "pass": 5,
+    "avg_loss": 0.3846854355387878,
+    "dev_mAP_11point": 0.802310648106563,
+    "dev_mAP_continuous": 0.8317920023464233,
+    "fps": 14.788785787789667,
+    "pass_duration_min": 57.08231513500213,
+    "is_best": true
+  },
+  {
+    "pass": 6,
+    "avg_loss": 0.37407413798349876,
+    "dev_mAP_11point": 0.8072576147108237,
+    "dev_mAP_continuous": 0.8411568385091908,
+    "fps": 14.807134553095638,
+    "pass_duration_min": 57.04775456984838,
+    "is_best": true
+  },
+  {
+    "pass": 7,
+    "avg_loss": 0.3615288168701351,
+    "dev_mAP_11point": 0.815638943918868,
+    "dev_mAP_continuous": 0.8496726462649301,
+    "fps": 15.054940211428512,
+    "pass_duration_min": 57.18410976330439,
+    "is_best": true
+  },
+  {
+    "pass": 8,
+    "avg_loss": 0.3519239933423677,
+    "dev_mAP_11point": 0.8239519366520843,
+    "dev_mAP_continuous": 0.8580497603630611,
+    "fps": 14.82276914288723,
+    "pass_duration_min": 57.94865641593933,
+    "is_best": true
+  },
+  {
+    "pass": 9,
+    "avg_loss": 0.3459785482503919,
+    "dev_mAP_11point": 0.8199421394425125,
+    "dev_mAP_continuous": 0.8549712651492248,
+    "fps": 14.893627524142024,
+    "pass_duration_min": 57.58284298181534,
+    "is_best": false
+  },
+  {
+    "pass": 10,
+    "avg_loss": 0.33920390516137466,
+    "dev_mAP_11point": 0.8263888829665893,
+    "dev_mAP_continuous": 0.8605879360440121,
+    "fps": 14.93179882373078,
+    "pass_duration_min": 57.72712259689967,
+    "is_best": true
+  },
+  {
+    "pass": 11,
+    "avg_loss": 0.30255634181859486,
+    "dev_mAP_11point": 0.8254900034667703,
+    "dev_mAP_continuous": 0.8624274057978436,
+    "fps": 15.097808842129158,
+    "pass_duration_min": 53.3650829633077,
+    "is_best": false
+  },
+  {
+    "pass": 12,
+    "avg_loss": 0.2979062168474211,
+    "dev_mAP_11point": 0.8300728524309454,
+    "dev_mAP_continuous": 0.8648249093519553,
+    "fps": 15.102281923080877,
+    "pass_duration_min": 53.36174036661784,
+    "is_best": true
+  }
+]

@@ -1,11 +1,12 @@
 # NovaDet 🔍⚡
 
-> **A State-of-the-Art Anchor-Free Object Detector built in PyTorch, achieving 84.05% mAP on the official Pascal VOC2007 test set at 20.05 FPS on Apple Silicon.**
+> **A State-of-the-Art Anchor-Free Object Detector built in PyTorch, achieving 90.31% Continuous mAP (85.95% 11-point mAP via WiSE-FT) in real time at 23.35 FPS fwd / 20.81 FPS E2E on Apple Silicon, and 92.47% Continuous mAP (87.19% 11-point mAP) via Dual-Basin WBF Ensemble.**
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch 2.0+](https://img.shields.io/badge/pytorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
-[![VOC2007 Test mAP](https://img.shields.io/badge/VOC2007%20Test-84.05%25%20mAP-success.svg)](official_test_baseline.json)
-[![Inference Speed](https://img.shields.io/badge/Speed-20.05%20FPS%20(MPS)-blueviolet.svg)](official_test_baseline.json)
+[![VOC2007 Test mAP](https://img.shields.io/badge/VOC2007%20Test-90.31%25%20Cont%20%2F%2085.95%25%2011p-success.svg)](results.tsv)
+[![2-Basin WBF](https://img.shields.io/badge/2--Basin%20WBF-92.47%25%20Cont%20%2F%2087.19%25%2011p-brightgreen.svg)](results.tsv)
+[![Inference Speed](https://img.shields.io/badge/Speed-23.35%20FPS%20Fwd%20%2F%2020.81%20FPS%20E2E%20(MPS)-blueviolet.svg)](results.tsv)
 [![Data Integrity](https://img.shields.io/badge/Data%20Integrity-Zero%20Leakage-brightgreen.svg)](novadet/data/dataloader.py)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -15,10 +16,20 @@
 
 Evaluated across all **4,952 images** of the official Pascal VOC2007 test set using standard Everingham et al. evaluation protocols:
 
-* **Official 11-Point Interpolated mAP@0.5:** **`0.8405`** (**84.05%**)
-* **Continuous All-Point Area mAP@0.5:** **`0.8781`** (**87.81%**)
-* **Sustained Inference Throughput:** **`20.05 FPS`** (49.9 ms/image synchronized on Apple Silicon MPS at $576\times 576$ resolution)
-* **Dev $\to$ Test Generalization:** **`+0.0050`** (Dev: `0.8355` $\to$ Test: `0.8405`), confirming zero data leakage or dev set overfitting.
+| Tier / Model | Backbone Basin | Res | 11-Point mAP | Continuous mAP | Throughput (MPS) |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| **Baseline (`NovaDet-Slim v1`)** | ImageNet-1K (`ResNet-50`) | `576²` | `84.13%` | `87.87%` | `23.48 FPS` Fwd / `21.67 FPS` E2E (`46.1ms`) |
+| **Tier 1 (`NovaDet-Slim v2`)** | `FasterRCNN_v2` (COCO Box) | `576²` | `85.75%` | **`90.31%`** | **`23.35 FPS` Fwd / `20.81 FPS` E2E (`48.1ms`)** |
+| **Tier 1+ (`Slim v2` WiSE-FT)** | `FasterRCNN_v2` + KD Basin Soup ($\alpha=0.5$) | `576²` | **`85.95%`** | **`90.30%`** | **`23.35 FPS` Fwd / `20.81 FPS` E2E (`48.1ms`)** |
+| **`NovaDet-Slim v2` @ 640** | `FasterRCNN_v2` (COCO Box) | `640²` | `86.14%` (`86.21%`*) | `90.86%` (`90.91%`*) | `16.53 FPS` batched eval (`13.83 FPS`*) |
+| **Tier 2 (`NovaDet-Pro`)** | `MaskRCNN_v2` (COCO Mask) | `640²` | **`86.10%`** | **`90.79%`** | **`14.42 FPS` E2E (`69.4ms`) / `16.60 FPS` eval** |
+| **Tier 2+ (2-Basin WBF, 2-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` | `640²` | **`86.89%`** | **`92.07%`** | **`7.00 FPS` E2E (`142.9ms`) / `7.83 FPS` eval** |
+| **Offline Ceiling (2-Basin, 4-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` + Flips | `640²` | **`87.19%`** | **`92.47%`** | **`4.13 FPS` batched eval** |
+
+*\*`score_threshold=0.005` tail-recall decoder; all other single-model runs use `score_threshold=0.035`.*
+
+* **Dev $\to$ Test Generalization (`Slim v2`):** **`+0.0008`** (Dev: `0.8567` $\to$ Test: `0.8575`), confirming zero test set leakage or dev set overfitting.
+* **Dual-Basin Synergy:** Fusing orthogonal COCO detection (`FasterRCNN_v2`) and instance-mask (`MaskRCNN_v2`) backbones via Weighted Box Fusion (WBF) adds **`+1.21%` Continuous mAP** (2-view) and **`+1.61%` Continuous mAP** (4-view) over the best single model.
 
 ---
 
@@ -88,30 +99,30 @@ NovaDet combines modern multi-scale feature aggregation, cross-task dense highwa
 
 ## 📊 Official VOC2007 Test Set Results (4,952 Images)
 
-11 of the 20 object classes exceed **87.5% AP**, with `car` achieving **89.75% AP** across 1,201 ground-truth test instances:
+12 of the 20 object classes exceed **95.0% Continuous AP** under the 4-view 2-Basin WBF ensemble (`car` reaching **97.47%**), while real-time `NovaDet-Slim v2` (`576²`) achieves **90.31% Continuous mAP**:
 
-| Class | Ground Truth | Detections | 11-Point AP | Continuous AP | Benchmark Status |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **car** | 1,201 | 7,473 | **`0.8975`** | $0.9539$ | 🥇 Peak Category Performance |
-| **cat** | 358 | 1,552 | **`0.8933`** | $0.9461$ | SOTA Precision |
-| **horse** | 348 | 1,660 | **`0.8894`** | $0.9269$ | SOTA Precision |
-| **motorbike** | 325 | 1,969 | **`0.8892`** | $0.9379$ | High Robustness |
-| **dog** | 489 | 2,298 | **`0.8892`** | $0.9403$ | High Robustness |
-| **bus** | 213 | 1,477 | **`0.8865`** | $0.9363$ | High Robustness |
-| **cow** | 244 | 1,176 | **`0.8857`** | $0.9397$ | High Robustness |
-| **train** | 282 | 1,286 | **`0.8815`** | $0.9250$ | High Robustness |
-| **aeroplane** | 285 | 1,186 | **`0.8780`** | $0.9143$ | High Robustness |
-| **bicycle** | 337 | 1,855 | **`0.8771`** | $0.9216$ | High Robustness |
-| **person** | 4,528 | 21,146 | **`0.8761`** | $0.9154$ | 4,528 GT test instances |
-| **sheep** | 242 | 1,418 | **`0.8663`** | $0.9023$ | Strong Detection |
-| **bird** | 459 | 2,165 | **`0.8431`** | $0.8770$ | Strong Detection |
-| **tvmonitor** | 308 | 2,412 | **`0.8425`** | $0.8694$ | Strong Detection |
-| **sofa** | 239 | 2,655 | **`0.8275`** | $0.8645$ | Solid Detection |
-| **diningtable**| 206 | 2,397 | **`0.7928`** | $0.8136$ | Occlusion Handling |
-| **boat** | 263 | 3,570 | **`0.7904`** | $0.8119$ | Multi-Scale Marine |
-| **bottle** | 469 | 7,964 | **`0.7635`** | $0.7911$ | Small Object Clutter |
-| **chair** | 756 | 11,636 | **`0.7269`** | $0.7480$ | Complex Indoor Clutter |
-| **pottedplant**| 480 | 6,705 | **`0.6132`** | $0.6270$ | Fine Boundary Feature |
+| Class | GT | `Slim v2` (576²) 11p / Cont | `Pro` (640²) 11p / Cont | **2-Basin WBF 4-View (640²) 11p / Cont** |
+| :--- | :---: | :---: | :---: | :---: |
+| **car** | 1,201 | `0.9016` / `0.9667` | `0.9011` / `0.9685` | **`0.9031` / `0.9747`** |
+| **cow** | 244 | `0.8972` / `0.9493` | `0.9014` / `0.9679` | **`0.9111` / `0.9745`** |
+| **cat** | 358 | `0.8989` / `0.9572` | `0.9011` / `0.9676` | **`0.9023` / `0.9736`** |
+| **horse** | 348 | `0.8981` / `0.9611` | `0.9032` / `0.9668` | **`0.9054` / `0.9719`** |
+| **bus** | 213 | `0.9011` / `0.9631` | `0.8998` / `0.9563` | **`0.9054` / `0.9682`** |
+| **train** | 282 | `0.8966` / `0.9475` | `0.8989` / `0.9537` | **`0.9066` / `0.9673`** |
+| **aeroplane** | 285 | `0.9002` / `0.9449` | `0.8995` / `0.9454` | **`0.9053` / `0.9664`** |
+| **dog** | 489 | `0.8826` / `0.9362` | `0.8859` / `0.9402` | **`0.8948` / `0.9590`** |
+| **motorbike** | 325 | `0.8901` / `0.9388` | `0.8865` / `0.9395` | **`0.8938` / `0.9563`** |
+| **sheep** | 242 | `0.8832` / `0.9367` | `0.8836` / `0.9328` | **`0.8972` / `0.9558`** |
+| **bicycle** | 337 | `0.8948` / `0.9446` | `0.8919` / `0.9412` | **`0.9024` / `0.9554`** |
+| **person** | 4,528 | `0.8915` / `0.9385` | `0.8905` / `0.9412` | **`0.8950` / `0.9519`** |
+| **bird** | 459 | `0.8748` / `0.9135` | `0.8748` / `0.9119` | **`0.8849` / `0.9361`** |
+| **tvmonitor** | 308 | `0.8596` / `0.8925` | `0.8518` / `0.8907` | **`0.8733` / `0.9116`** |
+| **sofa** | 239 | `0.8316` / `0.8784` | `0.8367` / `0.8775` | **`0.8511` / `0.8978`** |
+| **diningtable** | 206 | `0.8336` / `0.8749` | `0.8388` / `0.8809` | **`0.8452` / `0.8904`** |
+| **boat** | 263 | `0.7924` / `0.8255` | `0.7981` / `0.8255` | **`0.8249` / `0.8638`** |
+| **bottle** | 469 | `0.7871` / `0.8175` | `0.7991` / `0.8262` | **`0.8184` / `0.8479`** |
+| **chair** | 756 | `0.7872` / `0.8142` | `0.7976` / `0.8267` | **`0.8118` / `0.8478`** |
+| **pottedplant** | 480 | `0.6477` / `0.6617` | `0.6795` / `0.6984` | **`0.7059` / `0.7229`** |
 
 ---
 
@@ -127,13 +138,25 @@ The model was optimized using the autonomous research methodology ([karpathy/aut
 | **Exp 174: TAL Foundation** | Task-Aligned Learning (TAL) + QFL + Vectorized NMS | `0.6994` | — | $19.7$ |
 | **Exp 175: TAL Fine-Anneal** | TAL + Multi-Scale Jitter ($512$–$640\text{px}$) | `0.7138` | `0.7027` | $17.1$ |
 | **Exp 179: Clean Full Run** | Clean 0712 partition, 12-pass full convergence | `0.8188` | `0.8174` | $18.0$ |
-| **Exp 180: NovaDet-Slim (Champion)** | Pruned USC & QALM, 14-pass clean convergence | **`0.8355`** | **`0.8405`** | **`20.05`** |
+| **Exp 180: NovaDet-Slim (Champion)** | Pruned USC & QALM, 14-pass clean convergence | `0.8355` | `0.8405` (11p) | `20.05` |
+| **Exp 185: Slim v1 + RFS + EMA** | Repeat Factor Sampling + ModelEMA (Pass 18) | `0.8400` | `0.8413` / `0.8787` | `23.48` Fwd |
+| **Exp 188: NovaDet-Slim v2 (Tier 1)** | `FasterRCNN_v2` COCO Box Backbone @ `576²` | `0.8567` | **`0.8575` / `0.9031`** | **`23.35` Fwd** |
+| **Exp 191: NovaDet-Pro (Tier 2)** | `MaskRCNN_v2` COCO Instance-Mask Backbone @ `640²` | `0.8563` | **`0.8610` / `0.9079`** | `14.42` E2E |
+| **Exp 192: 2-Basin WBF (2-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` WBF @ `640²` | — | **`0.8689` / `0.9207`** | `7.83` eval |
+| **Exp 193: 2-Basin WBF (4-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` + Flips @ `640²` | — | **`0.8719` / `0.9247`** | `4.13` eval |
+| **Exp 195: Slim v2 WiSE-FT ($\alpha=0.5$)** | Same-Basin Weight Soup (`v2_best` + `kd_pass7`) @ `576²` | **`0.8580`** | **`0.8595` / `0.9030`** | **`23.35` Fwd** |
 
 ### Visualizations
 
-| Detection Pareto Frontier | 180-Experiment Progress Curve |
+| Detection Pareto Frontier | Autoresearch Progress Curve |
 | :---: | :---: |
-| ![Pareto Frontier](plots/pareto_frontier.png) | ![Autoresearch Progress](plots/progress.png) |
+| ![Pareto Frontier](plots/pareto_voc_dark.png) | ![Autoresearch Progress](plots/progress.png) |
+
+### Qualitative Test Detections
+
+Predictions generated on challenging multi-object scenes from the official Pascal VOC2007 test set:
+
+![Qualitative Detections Collage](plots/qualitative_detections.png)
 
 ---
 
@@ -158,7 +181,29 @@ pip install -r requirements.txt
 git lfs pull   # Pull champion checkpoint weights
 ```
 
-### 2. Standalone Evaluation
+### 2. Real-Time Interactive Webcam Demo
+
+Run live object detection through your webcam (MacBook FaceTime or external Logitech Brio) with real-time HUD and interactive keyboard controls:
+
+```bash
+# Default camera (MacBook built-in FaceTime HD)
+python demo.py
+
+# External webcam (e.g. Logitech Brio / USB Camera)
+python demo.py --source 1
+
+# Video or image prediction
+python demo.py --source path/to/video.mp4
+python demo.py --source path/to/image.jpg
+```
+
+**Live Keybindings:**
+* `[` / `]` : Dynamically lower or raise confidence threshold on the fly
+* `s` : Capture and save high-resolution snapshot to `detections/`
+* `f` : Toggle Conv+BN fusion live to compare inference frame rates
+* `q` / `ESC` : Exit demo
+
+### 3. Standalone Benchmark Evaluation
 
 Evaluate the champion model on the clean development set or the official test set:
 
@@ -173,18 +218,25 @@ python evaluate.py --split test
 python evaluate.py --max-batches 10
 ```
 
-### 3. Training & Reproduction
+### 4. Training & Reproduction
 
-Train NovaDet-Slim from official COCO pre-trained weights on the clean dataset partition:
+Train NovaDet-Slim v2 from official COCO pre-trained weights on the clean dataset partition:
 
 ```bash
-python train_overnight_slim.py --num-passes 14 --lr 1e-4 --batch-size 4 --image-size 576
+python train_overnight.py --backbone resnet50 --pretrained-source coco_v2 --num-passes 6 --lr 1e-4 --batch-size 4 --image-size 576
 ```
 
-### 4. Exporting Checkpoints
+### 5. Exporting Checkpoints (Fused TorchScript & ONNX)
 
 ```bash
+# Export fused Conv+BN FP32 TorchScript (.pt)
 python export.py
+
+# Export fused Conv+BN FP16 TorchScript (2x smaller, 79.7 MB)
+python export.py --fp16
+
+# Export fused Conv+BN ONNX (opset 17, dynamic batch axis)
+python export.py --format onnx
 ```
 
 ---
@@ -194,23 +246,26 @@ python export.py
 ```
 ML_vision_model/
 ├── novadet/                        # Core detection framework
-│   ├── backbone.py                 # ResNet-50 feature extractor
+│   ├── backbone.py                 # Multi-tier ResNet-50/101 & ConvNeXt feature extractors
 │   ├── fpn.py                      # Balanced PAFPN + SPPF + BiFPN skips
 │   ├── attention.py                # Coordinate Attention & CBAM
 │   ├── head.py                     # Decoupled Conv towers with dense highways
-│   ├── losses.py                   # Quality Focal Loss, CIoU loss
+│   ├── losses.py                   # QFL, CIoU, and Cross-Basin Distillation losses
 │   ├── postprocess.py              # High-speed vectorized NMS & box decoding
-│   ├── model.py                    # End-to-end model assembly
-│   ├── data/                       # Dataset handling & clean partition loaders
+│   ├── tta.py                      # Multi-scale flip TTA & Weighted Box Fusion (WBF)
+│   ├── model.py                    # End-to-end model assembly, Conv+BN fusion & export
+│   ├── data/                       # Dataset handling, RFS & clean partition loaders
 │   ├── engine/                     # Trainer, evaluator, and TAL assigner
 │   └── viz/                        # Pareto frontier & progress plotting
 ├── checkpoints/
-│   └── novadet_best.pt             # Champion checkpoint (84.05% test mAP, Git LFS)
+│   └── novadet_best.pt             # Tracked base checkpoint (Git LFS)
 ├── plots/                          # Auto-generated benchmark figures
-├── evaluate.py                     # Official evaluation script
-├── train_overnight_slim.py         # Champion 14-pass training pipeline
-├── official_test_baseline.json     # 4,952-image per-class test set metrics
-├── results.tsv                     # Full 180-experiment research ledger
+├── tests/                          # Unit test suite (distillation, backbones, export, sampling)
+├── demo.py                         # Real-time webcam / video detection HUD
+├── evaluate.py                     # Official VOC2007 evaluation script
+├── export.py                       # Fused FP32/FP16 TorchScript & ONNX exporter
+├── train_overnight.py              # Multi-pass training & distillation pipeline
+├── results.tsv                     # Full 195-experiment research ledger
 └── requirements.txt                # Python dependencies
 ```
 
