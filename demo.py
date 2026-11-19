@@ -189,19 +189,16 @@ def main():
     device = torch.device(device_str)
     device_label = "Apple Silicon (MPS)" if device_str == "mps" else ("NVIDIA GPU (CUDA)" if device_str == "cuda" else "CPU")
 
-    # Locate checkpoint (prioritize v2 champion, fallback to legacy best or latest)
+    # Locate checkpoint (prioritize v2 WiSE-FT / v2 champion, fallback to legacy best or latest)
     if args.checkpoint:
         ckpt_path = Path(args.checkpoint)
     else:
-        v2_best = Path(CHECKPOINT_DIR) / "novadet_v2_best.pt"
-        best = Path(CHECKPOINT_DIR) / "novadet_best.pt"
-        latest = Path(CHECKPOINT_DIR) / "novadet_latest.pt"
-        if v2_best.exists():
-            ckpt_path = v2_best
-        elif best.exists():
-            ckpt_path = best
-        else:
-            ckpt_path = latest
+        ckpt_path = Path(CHECKPOINT_DIR) / "novadet_latest.pt"
+        for name in ("novadet_v2_wise_ft.pt", "novadet_v2_best.pt", "novadet_best.pt", "novadet_latest.pt"):
+            candidate = Path(CHECKPOINT_DIR) / name
+            if candidate.exists():
+                ckpt_path = candidate
+                break
 
     if not ckpt_path.exists():
         print(f"❌ Checkpoint not found at: {ckpt_path}")

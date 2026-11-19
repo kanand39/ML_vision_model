@@ -24,14 +24,14 @@ from novadet.model import NovaDet
 
 
 def _resolve_checkpoint(explicit_path: str | None) -> Path:
-    """Resolve checkpoint path prioritizing v2 champion, then legacy best or latest."""
+    """Resolve checkpoint path prioritizing v2 WiSE-FT / v2 champion, then legacy best or latest."""
     if explicit_path:
         return Path(explicit_path)
-    for name in ("novadet_v2_best.pt", "novadet_best.pt", "novadet_latest.pt"):
+    for name in ("novadet_v2_wise_ft.pt", "novadet_v2_best.pt", "novadet_best.pt", "novadet_latest.pt"):
         candidate = Path(CHECKPOINT_DIR) / name
         if candidate.exists():
             return candidate
-    return Path(CHECKPOINT_DIR) / "novadet_v2_best.pt"
+    return Path(CHECKPOINT_DIR) / "novadet_v2_wise_ft.pt"
 
 
 def main():

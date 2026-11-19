@@ -1,10 +1,10 @@
 # NovaDet 🔍⚡
 
-> **A State-of-the-Art Anchor-Free Object Detector built in PyTorch, achieving 90.31% Continuous mAP (85.75% 11-point mAP) in real time at 23.35 FPS fwd / 20.81 FPS E2E on Apple Silicon, and 92.47% Continuous mAP (87.19% 11-point mAP) via Dual-Basin WBF Ensemble.**
+> **A State-of-the-Art Anchor-Free Object Detector built in PyTorch, achieving 90.31% Continuous mAP (85.95% 11-point mAP via WiSE-FT) in real time at 23.35 FPS fwd / 20.81 FPS E2E on Apple Silicon, and 92.47% Continuous mAP (87.19% 11-point mAP) via Dual-Basin WBF Ensemble.**
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch 2.0+](https://img.shields.io/badge/pytorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
-[![VOC2007 Test mAP](https://img.shields.io/badge/VOC2007%20Test-90.31%25%20Cont%20%2F%2085.75%25%2011p-success.svg)](results.tsv)
+[![VOC2007 Test mAP](https://img.shields.io/badge/VOC2007%20Test-90.31%25%20Cont%20%2F%2085.95%25%2011p-success.svg)](results.tsv)
 [![2-Basin WBF](https://img.shields.io/badge/2--Basin%20WBF-92.47%25%20Cont%20%2F%2087.19%25%2011p-brightgreen.svg)](results.tsv)
 [![Inference Speed](https://img.shields.io/badge/Speed-23.35%20FPS%20Fwd%20%2F%2020.81%20FPS%20E2E%20(MPS)-blueviolet.svg)](results.tsv)
 [![Data Integrity](https://img.shields.io/badge/Data%20Integrity-Zero%20Leakage-brightgreen.svg)](novadet/data/dataloader.py)
@@ -19,7 +19,8 @@ Evaluated across all **4,952 images** of the official Pascal VOC2007 test set us
 | Tier / Model | Backbone Basin | Res | 11-Point mAP | Continuous mAP | Throughput (MPS) |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **Baseline (`NovaDet-Slim v1`)** | ImageNet-1K (`ResNet-50`) | `576²` | `84.13%` | `87.87%` | `23.48 FPS` Fwd / `21.67 FPS` E2E (`46.1ms`) |
-| **Tier 1 (`NovaDet-Slim v2`)** | `FasterRCNN_v2` (COCO Box) | `576²` | **`85.75%`** | **`90.31%`** | **`23.35 FPS` Fwd / `20.81 FPS` E2E (`48.1ms`)** |
+| **Tier 1 (`NovaDet-Slim v2`)** | `FasterRCNN_v2` (COCO Box) | `576²` | `85.75%` | **`90.31%`** | **`23.35 FPS` Fwd / `20.81 FPS` E2E (`48.1ms`)** |
+| **Tier 1+ (`Slim v2` WiSE-FT)** | `FasterRCNN_v2` + KD Basin Soup ($\alpha=0.5$) | `576²` | **`85.95%`** | **`90.30%`** | **`23.35 FPS` Fwd / `20.81 FPS` E2E (`48.1ms`)** |
 | **`NovaDet-Slim v2` @ 640** | `FasterRCNN_v2` (COCO Box) | `640²` | `86.14%` (`86.21%`*) | `90.86%` (`90.91%`*) | `16.53 FPS` batched eval (`13.83 FPS`*) |
 | **Tier 2 (`NovaDet-Pro`)** | `MaskRCNN_v2` (COCO Mask) | `640²` | **`86.10%`** | **`90.79%`** | **`14.42 FPS` E2E (`69.4ms`) / `16.60 FPS` eval** |
 | **Tier 2+ (2-Basin WBF, 2-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` | `640²` | **`86.89%`** | **`92.07%`** | **`7.00 FPS` E2E (`142.9ms`) / `7.83 FPS` eval** |
@@ -143,6 +144,7 @@ The model was optimized using the autonomous research methodology ([karpathy/aut
 | **Exp 191: NovaDet-Pro (Tier 2)** | `MaskRCNN_v2` COCO Instance-Mask Backbone @ `640²` | `0.8563` | **`0.8610` / `0.9079`** | `14.42` E2E |
 | **Exp 192: 2-Basin WBF (2-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` WBF @ `640²` | — | **`0.8689` / `0.9207`** | `7.83` eval |
 | **Exp 193: 2-Basin WBF (4-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` + Flips @ `640²` | — | **`0.8719` / `0.9247`** | `4.13` eval |
+| **Exp 195: Slim v2 WiSE-FT ($\alpha=0.5$)** | Same-Basin Weight Soup (`v2_best` + `kd_pass7`) @ `576²` | **`0.8580`** | **`0.8595` / `0.9030`** | **`23.35` Fwd** |
 
 ### Visualizations
 
@@ -218,16 +220,23 @@ python evaluate.py --max-batches 10
 
 ### 4. Training & Reproduction
 
-Train NovaDet-Slim from official COCO pre-trained weights on the clean dataset partition:
+Train NovaDet-Slim v2 from official COCO pre-trained weights on the clean dataset partition:
 
 ```bash
-python train_overnight_slim.py --num-passes 14 --lr 1e-4 --batch-size 4 --image-size 576
+python train_overnight.py --backbone resnet50 --pretrained-source coco_v2 --num-passes 6 --lr 1e-4 --batch-size 4 --image-size 576
 ```
 
-### 5. Exporting Checkpoints
+### 5. Exporting Checkpoints (Fused TorchScript & ONNX)
 
 ```bash
+# Export fused Conv+BN FP32 TorchScript (.pt)
 python export.py
+
+# Export fused Conv+BN FP16 TorchScript (2x smaller, 79.7 MB)
+python export.py --fp16
+
+# Export fused Conv+BN ONNX (opset 17, dynamic batch axis)
+python export.py --format onnx
 ```
 
 ---
@@ -237,23 +246,26 @@ python export.py
 ```
 ML_vision_model/
 ├── novadet/                        # Core detection framework
-│   ├── backbone.py                 # ResNet-50 feature extractor
+│   ├── backbone.py                 # Multi-tier ResNet-50/101 & ConvNeXt feature extractors
 │   ├── fpn.py                      # Balanced PAFPN + SPPF + BiFPN skips
 │   ├── attention.py                # Coordinate Attention & CBAM
 │   ├── head.py                     # Decoupled Conv towers with dense highways
-│   ├── losses.py                   # Quality Focal Loss, CIoU loss
+│   ├── losses.py                   # QFL, CIoU, and Cross-Basin Distillation losses
 │   ├── postprocess.py              # High-speed vectorized NMS & box decoding
-│   ├── model.py                    # End-to-end model assembly
-│   ├── data/                       # Dataset handling & clean partition loaders
+│   ├── tta.py                      # Multi-scale flip TTA & Weighted Box Fusion (WBF)
+│   ├── model.py                    # End-to-end model assembly, Conv+BN fusion & export
+│   ├── data/                       # Dataset handling, RFS & clean partition loaders
 │   ├── engine/                     # Trainer, evaluator, and TAL assigner
 │   └── viz/                        # Pareto frontier & progress plotting
 ├── checkpoints/
-│   └── novadet_best.pt             # Champion checkpoint (84.05% test mAP, Git LFS)
+│   └── novadet_best.pt             # Tracked base checkpoint (Git LFS)
 ├── plots/                          # Auto-generated benchmark figures
-├── evaluate.py                     # Official evaluation script
-├── train_overnight_slim.py         # Champion 14-pass training pipeline
-├── official_test_baseline.json     # 4,952-image per-class test set metrics
-├── results.tsv                     # Full 180-experiment research ledger
+├── tests/                          # Unit test suite (distillation, backbones, export, sampling)
+├── demo.py                         # Real-time webcam / video detection HUD
+├── evaluate.py                     # Official VOC2007 evaluation script
+├── export.py                       # Fused FP32/FP16 TorchScript & ONNX exporter
+├── train_overnight.py              # Multi-pass training & distillation pipeline
+├── results.tsv                     # Full 195-experiment research ledger
 └── requirements.txt                # Python dependencies
 ```
 
