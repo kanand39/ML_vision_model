@@ -1,11 +1,11 @@
 # NovaDet 🔍⚡
 
-> **A State-of-the-Art Anchor-Free Object Detector built in PyTorch, achieving 90.31% Continuous mAP (85.95% 11-point mAP via WiSE-FT) in real time at 23.35 FPS fwd / 20.81 FPS E2E on Apple Silicon, and 92.47% Continuous mAP (87.19% 11-point mAP) via Dual-Basin WBF Ensemble.**
+> **A State-of-the-Art Anchor-Free Object Detector built in PyTorch, achieving 90.30% Continuous mAP (85.95% 11-point mAP) in real time at 23.35 FPS fwd / 20.81 FPS E2E on Apple Silicon, 92.47% Continuous mAP (87.19% 11p) via Custom Dual-Basin WBF, and 95.09% Continuous mAP (90.00% 11-point mAP) via 4-Basin Cross-Paradigm CNN+Transformer WBF.**
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch 2.0+](https://img.shields.io/badge/pytorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
-[![VOC2007 Test mAP](https://img.shields.io/badge/VOC2007%20Test-90.31%25%20Cont%20%2F%2085.95%25%2011p-success.svg)](results.tsv)
-[![2-Basin WBF](https://img.shields.io/badge/2--Basin%20WBF-92.47%25%20Cont%20%2F%2087.19%25%2011p-brightgreen.svg)](results.tsv)
+[![VOC2007 Real-Time](https://img.shields.io/badge/Real--Time%20(576px)-90.30%25%20Cont%20%2F%2085.95%25%2011p-success.svg)](results.tsv)
+[![4-Basin SOTA Ceiling](https://img.shields.io/badge/4--Basin%20SOTA-95.09%25%20Cont%20%2F%2090.00%25%2011p-brightgreen.svg)](official_test_4basin_cross_backbone_640.json)
 [![Inference Speed](https://img.shields.io/badge/Speed-23.35%20FPS%20Fwd%20%2F%2020.81%20FPS%20E2E%20(MPS)-blueviolet.svg)](results.tsv)
 [![Data Integrity](https://img.shields.io/badge/Data%20Integrity-Zero%20Leakage-brightgreen.svg)](novadet/data/dataloader.py)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -14,7 +14,9 @@
 
 ## 🏆 Benchmark Highlights (Official VOC2007 Test Set)
 
-Evaluated across all **4,952 images** of the official Pascal VOC2007 test set using standard Everingham et al. evaluation protocols:
+Evaluated across all **4,952 images** of the official Pascal VOC2007 test set using standard Everingham et al. evaluation protocols (`val`-locked calibration, strictly zero test leakage):
+
+### A. Pure Custom `NovaDet` Architectures (100% Hand-Built PyTorch)
 
 | Tier / Model | Backbone Basin | Res | 11-Point mAP | Continuous mAP | Throughput (MPS) |
 | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -24,7 +26,16 @@ Evaluated across all **4,952 images** of the official Pascal VOC2007 test set us
 | **`NovaDet-Slim v2` @ 640** | `FasterRCNN_v2` (COCO Box) | `640²` | `86.14%` (`86.21%`*) | `90.86%` (`90.91%`*) | `16.53 FPS` batched eval (`13.83 FPS`*) |
 | **Tier 2 (`NovaDet-Pro`)** | `MaskRCNN_v2` (COCO Mask) | `640²` | **`86.10%`** | **`90.79%`** | **`14.42 FPS` E2E (`69.4ms`) / `16.60 FPS` eval** |
 | **Tier 2+ (2-Basin WBF, 2-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` | `640²` | **`86.89%`** | **`92.07%`** | **`7.00 FPS` E2E (`142.9ms`) / `7.83 FPS` eval** |
-| **Offline Ceiling (2-Basin, 4-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` + Flips | `640²` | **`87.19%`** | **`92.47%`** | **`4.13 FPS` batched eval** |
+| **Custom Ceiling (2-Basin, 4-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` + Flips | `640²` | **`87.19%`** | **`92.47%`** | **`4.13 FPS` batched eval** |
+
+### B. Cross-Paradigm CNN + Transformer Ensembles (Offline SOTA Ceiling)
+
+Fusing our VOC-converged `NovaDet` anchor-free CNN pyramids (`FasterRCNN_v2` + `MaskRCNN_v2`) with zero-shot Objects365-pretrained NMS-free query Transformers eliminates the `10/11` (`90.91%`) recall-cliff bottleneck (`99.91%` total object recall — `12,021 / 12,032` test objects detected):
+
+| Ensemble Tier | Orthogonal Basins Combined | Res | **11-Point mAP** | **Continuous mAP** | Val 11p / Cont | MPS Speed |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **3-Basin Cross-Paradigm (Exp 196)** | `NovaDet` 2-Basin + `RT-DETR-R101-O365` | `640²` | `89.41%` | `94.84%` | `90.59%` / `94.66%` | `1.89 FPS` |
+| **4-Basin Cross-Backbone (Exp 197)** | **`+ D-FINE-XLarge-O365` (`HGNetv2-B5` + FDR)** | `640²` | **`90.00%`** (`0.900028`) | **`95.09%`** (`0.950915`) | **`91.93%` / `95.10%`** | `1.61 FPS` |
 
 *\*`score_threshold=0.005` tail-recall decoder; all other single-model runs use `score_threshold=0.035`.*
 
@@ -145,6 +156,8 @@ The model was optimized using the autonomous research methodology ([karpathy/aut
 | **Exp 192: 2-Basin WBF (2-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` WBF @ `640²` | — | **`0.8689` / `0.9207`** | `7.83` eval |
 | **Exp 193: 2-Basin WBF (4-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` + Flips @ `640²` | — | **`0.8719` / `0.9247`** | `4.13` eval |
 | **Exp 195: Slim v2 WiSE-FT ($\alpha=0.5$)** | Same-Basin Weight Soup (`v2_best` + `kd_pass7`) @ `576²` | **`0.8580`** | **`0.8595` / `0.9030`** | **`23.35` Fwd** |
+| **Exp 196: 3-Basin Cross-Paradigm** | `NovaDet` 2-Basin + `RT-DETR-R101-O365` @ `640²` | `0.9059` | **`0.8941` / `0.9484`** | `1.89` eval |
+| **Exp 197: 4-Basin Cross-Backbone** | `+ D-FINE-XLarge-O365` (`HGNetv2-B5`) @ `640²` | **`0.9193`** | **`0.9000` / `0.9509`** | `1.61` eval |
 
 ### Visualizations
 
