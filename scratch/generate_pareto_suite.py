@@ -90,13 +90,13 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
     novadet_11p = {
         'names': ['NovaDet-Slim v2 (576)', 'NovaDet-Pro (640)', '2-Basin WBF (640)'],
         'lat': [42.83, 69.36, 142.94],
-        'map': [85.75, 86.10, 86.89],
+        'map': [85.95, 86.10, 86.89],
         'fps': [23.35, 14.42, 7.00],
     }
     novadet_cont = {
         'names': ['NovaDet-Slim v2 (576)', 'NovaDet-Pro (640)', '2-Basin WBF (640)'],
         'lat': [42.83, 69.36, 142.94],
-        'map': [90.31, 90.79, 92.07],
+        'map': [90.30, 90.79, 92.07],
         'fps': [23.35, 14.42, 7.00],
     }
 
@@ -154,7 +154,7 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
     ax.scatter(novadet_cont['lat'], novadet_cont['map'], color='#ffffff', edgecolor=c_nova, linewidth=2.5, s=140, zorder=6)
 
     # NovaDet Point Labels
-    ax.annotate("NovaDet-Slim v2 (576, Fused)\n90.31% Cont / 85.75% 11p (23.4 FPS Fwd)",
+    ax.annotate("NovaDet-Slim v2 WiSE-FT (576)\n90.30% Cont / 85.95% 11p (23.4 FPS Fwd)",
                 (novadet_cont['lat'][0], novadet_cont['map'][0]),
                 xytext=(-20, 22), textcoords='offset points',
                 fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
@@ -208,14 +208,14 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
     renderer = fig.canvas.get_renderer()
     leg_frame = legend.get_frame().get_window_extent(renderer)
 
-    # COMPACT HIGHLIGHTS BOX: Empirical measured results across 3 tiers
+    # COMPACT HIGHLIGHTS BOX: Empirical measured results across tiers
     callout_text = (
         "EMPIRICAL BENCHMARKS (VOC 2007 TEST)\n"
-        "• Hardware: Apple Silicon MPS (Batch=1 Synced)\n"
-        "• NovaDet-Slim v2 (576, Fused): 90.31% Cont / 85.75% 11p @ 23.4 FPS Fwd\n"
-        "• NovaDet-Pro (640, Fused): 90.79% Cont / 86.10% 11p @ 14.4 FPS (16.6 eval)\n"
-        "• 2-Basin WBF (640, 2-View): 92.07% Cont / 86.89% 11p @ 7.0 FPS\n"
-        "• 2-Basin WBF (640, 4-View): 92.47% Cont / 87.19% 11p (Offline)"
+        "• Hardware: Apple Silicon MPS (Zero Test Leakage)\n"
+        "• NovaDet-Slim v2 WiSE-FT (576): 90.30% Cont / 85.95% 11p @ 23.4 FPS Fwd\n"
+        "• NovaDet-Pro (640, Fused): 90.79% Cont / 86.10% 11p @ 14.4 FPS\n"
+        "• Custom 2-Basin WBF (640, 4v): 92.47% Cont / 87.19% 11p @ 4.1 FPS\n"
+        "• 4-Basin CNN+DETR Ceiling (640): 95.09% Cont / 90.00% 11p (99.91% Rec)"
     )
     t = ax.text(0.5, 0.05, callout_text, transform=ax.transAxes,
                 fontsize=8.0, ha='right', va='bottom', color=callout_text_color,
