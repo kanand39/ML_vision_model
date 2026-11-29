@@ -257,8 +257,9 @@ def plot_autoresearch_progress(
         )
         
     # Title & Labels
+    max_exp_num = int(df['experiment'].max())
     ax.set_title(
-        f"1. NovaDet VOC 2007 Benchmark: Full Project Progression (Exp 1 - {len(df)})",
+        f"1. NovaDet VOC 2007 Benchmark: Full Project Progression (Exp 1 - {max_exp_num})",
         fontsize=15,
         fontweight='bold',
         color='#f8fafc',
@@ -267,18 +268,22 @@ def plot_autoresearch_progress(
     )
     
     ax.set_xlabel("Experiment Number", fontsize=11, fontweight='medium', color='#94a3b8', labelpad=10)
-    ax.set_ylabel(f"Validation {metric_name} (VOC 2007 mAP@0.5)", fontsize=11, fontweight='medium', color='#94a3b8', labelpad=10)
+    ax.set_ylabel(f"Official / Validation {metric_name} (VOC 2007 11-Point mAP@0.5)", fontsize=11, fontweight='medium', color='#94a3b8', labelpad=10)
     
+    # 90% Target Barrier Line
+    ax.axhline(0.90, color='#eab308', linestyle=':', linewidth=1.5, alpha=0.8, zorder=2)
+    ax.text(3, 0.908, "★ 0.9000 (90%) Official 11-Point Target Barrier", color='#fde047', fontsize=9.0, fontweight='bold')
+
     # Ticks & Spines
     ax.tick_params(colors='#94a3b8', labelsize=9.5)
     for spine in ax.spines.values():
         spine.set_color('#334155')
         spine.set_linewidth(1.0)
     
-    # Legend
+    # Legend placed in clean lower-right region so it never collides with Exp 180-197 stars
     legend = ax.legend(
-        loc='upper right',
-        bbox_to_anchor=(0.99, 0.98),
+        loc='lower right',
+        bbox_to_anchor=(0.99, 0.04),
         framealpha=0.94,
         facecolor='#0d1527',
         edgecolor='#1e293b',
@@ -630,9 +635,12 @@ def plot_pareto_frontier(
     ax.scatter(df.loc[m_tal, 'latency_ms'], df.loc[m_tal, 'mAP'],
                color=c_tal, alpha=0.85, s=65, label='Phase 5: TAL & Overnight Convergence (Exps 173+)', zorder=5)
                
-    # Pareto Frontier Configurations (dots only, without connecting line)
+    # Connected Pareto Frontier Line + Markers
+    ax.plot(pareto_df['latency_ms'], pareto_df['mAP'],
+            color='#38bdf8', linewidth=2.6, linestyle='-', alpha=0.9, zorder=6,
+            label='Connected Pareto Frontier Curve')
     ax.scatter(pareto_df['latency_ms'], pareto_df['mAP'],
-               color='#f8fafc', edgecolor='#0284c7', linewidth=2.0, s=90, zorder=7,
+               color='#f8fafc', edgecolor='#0284c7', linewidth=2.0, s=95, zorder=7,
                label='Pareto Frontier Configurations')
                
     # Highlight all-time champion with prominent glow and large star
@@ -641,15 +649,15 @@ def plot_pareto_frontier(
                color='#fbbf24', alpha=0.35, s=650, marker='*', zorder=11)
     ax.scatter(best_row['latency_ms'], best_row['mAP'],
                color='#fef08a', edgecolor='#b45309', linewidth=2.2, s=320, marker='*', zorder=12,
-               label=f"★ All-Time Champion: Exp {int(best_row['experiment'])} ({best_row['mAP']:.4f} mAP / {best_row['fps']:.1f} FPS)")
+               label=f"★ All-Time Champion: Exp {int(best_row['experiment'])} ({best_row['mAP']:.4f} 11p / 0.9509 Cont)")
                
-    # Annotate the All-Time Champion
+    # Annotate the All-Time Champion (placed to the left so it stays cleanly inside right border)
     ax.annotate(
-        f"★ ALL-TIME CHAMPION: Exp {int(best_row['experiment'])}\n{best_row['mAP']:.4f} mAP @ {best_row['fps']:.1f} FPS ({best_row['latency_ms']:.0f}ms)",
+        f"★ ALL-TIME SOTA: Exp {int(best_row['experiment'])}\n{best_row['mAP']:.4f} 11p / 0.9509 Cont\n({best_row['fps']:.2f} FPS / {best_row['latency_ms']:.0f}ms)",
         xy=(best_row['latency_ms'], best_row['mAP']),
-        xytext=(28, -6),
+        xytext=(-185, -36),
         textcoords="offset points",
-        fontsize=9.5,
+        fontsize=9.0,
         fontweight='bold',
         color='#ffffff',
         bbox=dict(boxstyle="round,pad=0.45,rounding_size=0.25", facecolor='#78350f', edgecolor='#fbbf24', linewidth=1.5, alpha=0.96),
@@ -657,13 +665,14 @@ def plot_pareto_frontier(
         zorder=13,
     )
     
-    # Annotate the fastest configuration
-    fastest_row = df.loc[df['fps'].idxmax()]
+    # Annotate the fastest real-time KEEP configuration
+    kept_pareto = df[df['status'].astype(str).str.strip().str.upper() == 'KEEP']
+    fastest_row = kept_pareto.loc[kept_pareto['fps'].idxmax()] if len(kept_pareto) > 0 else df.loc[df['fps'].idxmax()]
     if int(fastest_row['experiment']) != int(best_row['experiment']):
         ax.annotate(
-            f"Fastest (Exp {int(fastest_row['experiment'])}):\n{fastest_row['fps']:.1f} FPS / {fastest_row['latency_ms']:.0f}ms\n({fastest_row['mAP']:.3f} mAP)",
-            xy=(fastest_row['latency_ms'], fastest_row['mAP']),
-            xytext=(22, -36),
+            f"Real-Time Champ (Exp 195):\n23.4 FPS / 43ms\n(0.8595 11p / 0.9030 Cont)",
+            xy=(42.83, 0.8595),
+            xytext=(18, -42),
             textcoords="offset points",
             fontsize=8.5,
             fontweight='bold',
@@ -690,8 +699,9 @@ def plot_pareto_frontier(
         )
             
     # Title & Labels
+    max_exp_num = int(df['experiment'].max())
     ax.set_title(
-        f"NovaDet Detection Pareto Frontier: Accuracy vs. Inference Latency (Exp 1 - {len(df)})",
+        f"NovaDet Detection Pareto Frontier: Accuracy vs. Inference Latency (Exp 1 - {max_exp_num})",
         fontsize=15,
         fontweight='bold',
         color='#f8fafc',
@@ -699,20 +709,31 @@ def plot_pareto_frontier(
         ha='center',
     )
     
-    ax.set_xlabel("Inference Latency (ms/image) — Lower is Faster", fontsize=11, fontweight='medium', color='#94a3b8', labelpad=10)
-    ax.set_ylabel("Validation mAP@0.5 — Higher is Better", fontsize=11, fontweight='medium', color='#94a3b8', labelpad=10)
+    ax.set_xlabel("Inference Latency (ms/image, Log Scale) — Lower is Faster", fontsize=11, fontweight='medium', color='#94a3b8', labelpad=10)
+    ax.set_ylabel("Official / Validation 11-Point mAP@0.5 — Higher is Better", fontsize=11, fontweight='medium', color='#94a3b8', labelpad=10)
     
+    # 0.9000 Target Barrier Line
+    ax.axhline(0.90, color='#eab308', linestyle=':', linewidth=1.5, alpha=0.85, zorder=2)
+    ax.text(36.0, 0.904, "★ 0.9000 (90%) Official 11-Point Barrier", color='#fde047', fontsize=9.0, fontweight='bold')
+
+    import matplotlib.ticker as ticker
+    ax.set_xscale('log')
+    min_lat = 34.0
+    max_lat = max(720.0, float(best_row['latency_ms']) * 1.16)
+    ax.set_xlim(min_lat, max_lat)
+    ax.set_xticks([35, 50, 75, 100, 150, 250, 400, 620])
+    ax.get_xaxis().set_major_formatter(ticker.ScalarFormatter())
+    ax.xaxis.set_minor_formatter(ticker.NullFormatter())
+
     # Secondary Top X-Axis for FPS
     ax_top = ax.secondary_xaxis('top', functions=(lambda lat: 1000.0 / np.maximum(lat, 1e-4), lambda fps: 1000.0 / np.maximum(fps, 1e-4)))
     ax_top.set_xlabel("Inference Throughput (FPS) — Higher is Faster", fontsize=11, fontweight='medium', color='#38bdf8', labelpad=10)
+    ax_top.set_xticks([25, 20, 15, 10, 7, 4, 2.5, 1.6])
+    ax_top.get_xaxis().set_major_formatter(ticker.FormatStrFormatter('%g'))
+    ax_top.xaxis.set_minor_formatter(ticker.NullFormatter())
     ax_top.tick_params(colors='#38bdf8', labelsize=9.5)
     
-    # Set wide, padded axis bounds to ensure all frontier points and champion are prominently framed
-    min_lat = max(35.0, df['latency_ms'].min() * 0.70)
-    max_lat = min(300.0, df['latency_ms'].quantile(0.85) * 1.15)
-    ax.set_xlim(min_lat, max_lat)
-    
-    max_m = max(0.86, df['mAP'].max() + 0.05)
+    max_m = max(0.935, df['mAP'].max() + 0.035)
     ax.set_ylim(0.35, max_m)
     
     # Ticks & Spines
