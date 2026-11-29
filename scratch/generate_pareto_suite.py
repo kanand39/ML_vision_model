@@ -88,26 +88,48 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
         'color': '#f97316' if is_dark else '#ea580c',
     }
     novadet_11p = {
-        'names': ['NovaDet-Slim v2 (576)', 'NovaDet-Pro (640)', '2-Basin WBF (640)'],
-        'lat': [42.83, 69.36, 142.94],
-        'map': [85.95, 86.10, 86.89],
-        'fps': [23.35, 14.42, 7.00],
+        'names': [
+            'Slim v2 WiSE-FT (576)',
+            'NovaDet-Pro (640)',
+            '2-Basin 2v (640)',
+            '2-Basin 4v (640)',
+            '3-Basin CNN+DETR',
+            '4-Basin SOTA Ceiling',
+        ],
+        'lat': [42.83, 69.36, 142.94, 242.13, 529.10, 621.12],
+        'map': [85.95, 86.10, 86.89, 87.19, 89.41, 90.00],
+        'fps': [23.35, 14.42, 7.00, 4.13, 1.89, 1.61],
     }
     novadet_cont = {
-        'names': ['NovaDet-Slim v2 (576)', 'NovaDet-Pro (640)', '2-Basin WBF (640)'],
-        'lat': [42.83, 69.36, 142.94],
-        'map': [90.30, 90.79, 92.07],
-        'fps': [23.35, 14.42, 7.00],
+        'names': [
+            'Slim v2 WiSE-FT (576)',
+            'NovaDet-Pro (640)',
+            '2-Basin 2v (640)',
+            '2-Basin 4v (640)',
+            '3-Basin CNN+DETR',
+            '4-Basin SOTA Ceiling',
+        ],
+        'lat': [42.83, 69.36, 142.94, 242.13, 529.10, 621.12],
+        'map': [90.30, 90.79, 92.07, 92.47, 94.84, 95.09],
+        'fps': [23.35, 14.42, 7.00, 4.13, 1.89, 1.61],
     }
 
+    # Log-scale latency axis to cleanly frame both Real-Time (12-70ms) and SOTA Ensemble (140-621ms)
+    import matplotlib.ticker as ticker
+    ax.set_xscale('log')
+    ax.set_xlim(9.5, 860.0)
+    ax.set_ylim(72.5, 97.4)
+    xticks = [10, 15, 20, 30, 50, 75, 100, 150, 250, 400, 650]
+    ax.set_xticks(xticks)
+    ax.get_xaxis().set_major_formatter(ticker.ScalarFormatter())
+    ax.xaxis.set_minor_formatter(ticker.NullFormatter())
+
     # Grid & Spines
-    ax.grid(True, linestyle=':', alpha=grid_alpha, color=grid_color, zorder=1)
+    ax.grid(True, which='major', linestyle=':', alpha=grid_alpha, color=grid_color, zorder=1)
     ax.set_axisbelow(True)
     for s in ax.spines.values():
         s.set_color(spine_color)
         s.set_linewidth(1.2)
-    ax.set_xlim(5, 160)
-    ax.set_ylim(72.0, 95.0)
 
     # Classical scatter
     ax.scatter(classical['lat'], classical['map'], color=classical['color'], s=65, zorder=3, alpha=0.75)
@@ -122,68 +144,106 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
             color=yolo_classic['color'], linestyle='--', linewidth=1.5, alpha=0.5, zorder=2)
     ax.scatter(yolo_classic['lat'], yolo_classic['map'], color=yolo_classic['color'], s=75, zorder=3)
     for name, x, y in zip(yolo_classic['names'], yolo_classic['lat'], yolo_classic['map']):
-        offset_y = 9 if 'CSP' in name else -15
-        ax.annotate(name, (x, y), xytext=(0, offset_y), textcoords='offset points',
-                    fontsize=9, color='#c084fc' if is_dark else '#7e22ce', ha='center', weight='semibold',
+        if 'CSP' in name:
+            ox, oy, ha_align = 2, 11, 'center'
+        else:
+            ox, oy, ha_align = 0, -15, 'center'
+        ax.annotate(name, (x, y), xytext=(ox, oy), textcoords='offset points',
+                    fontsize=8.6, color='#c084fc' if is_dark else '#7e22ce', ha=ha_align, weight='semibold',
                     path_effects=[pe.withStroke(linewidth=3, foreground=stroke_color)])
 
     # YOLOv5 Line
     ax.plot(yolov5['lat'], yolov5['map'], color=yolov5['color'], linestyle='-', linewidth=2.0, alpha=0.75, zorder=2, label='YOLOv5 Family')
     ax.scatter(yolov5['lat'], yolov5['map'], color=yolov5['color'], s=85, zorder=3)
     for name, x, y in zip(yolov5['names'], yolov5['lat'], yolov5['map']):
-        offset_x = -14 if 'm' in name else 12
-        offset_y = -8 if 'l' in name else 7
+        if 'm' in name:
+            offset_x, offset_y, ha_a = -8, -14, 'right'
+        elif 'l' in name:
+            offset_x, offset_y, ha_a = 10, 6, 'left'
+        else:
+            offset_x, offset_y, ha_a = 10, 5, 'left'
         ax.annotate(name, (x, y), xytext=(offset_x, offset_y), textcoords='offset points',
-                    fontsize=9, color='#f472b6' if is_dark else '#be185d', ha='left' if offset_x > 0 else 'right', weight='semibold',
+                    fontsize=9, color='#f472b6' if is_dark else '#be185d', ha=ha_a, weight='semibold',
                     path_effects=[pe.withStroke(linewidth=3, foreground=stroke_color)])
 
     # YOLOv8 Line
     ax.plot(yolov8['lat'], yolov8['map'], color=yolov8['color'], linestyle='-', linewidth=2.2, alpha=0.85, zorder=2, label='YOLOv8 Family')
     ax.scatter(yolov8['lat'], yolov8['map'], color=yolov8['color'], s=95, zorder=3)
     for name, x, y in zip(yolov8['names'], yolov8['lat'], yolov8['map']):
-        ax.annotate(name, (x, y), xytext=(-12, 10), textcoords='offset points',
-                    fontsize=9.5, color='#fb923c' if is_dark else '#c2410c', ha='right', weight='bold',
+        ox = -12 if 's' in name else 0
+        oy = 2 if 's' in name else 13
+        ha_v8 = 'right' if 's' in name else 'center'
+        ax.annotate(name, (x, y), xytext=(ox, oy), textcoords='offset points',
+                    fontsize=9.5, color='#fb923c' if is_dark else '#c2410c', ha=ha_v8, weight='bold',
                     path_effects=[pe.withStroke(linewidth=3, foreground=stroke_color)])
 
-    # NovaDet Continuous Area
+    # Full NovaDet Continuous Area Curve (Solid for Custom 1..4, Dashed extension for Cross-Paradigm 4..6)
     c_nova = '#06b6d4' if is_dark else '#0284c7'
     c_glow = '#22d3ee' if is_dark else '#38bdf8'
-    ax.plot(novadet_cont['lat'], novadet_cont['map'], color=c_glow, linewidth=6.5, alpha=0.25, zorder=4)
-    ax.plot(novadet_cont['lat'], novadet_cont['map'], color=c_nova, linewidth=3.2, zorder=5,
-            label='NovaDet (Continuous Area mAP) — Peak Frontier')
-    ax.scatter(novadet_cont['lat'], novadet_cont['map'], color='#ffffff', edgecolor=c_nova, linewidth=2.5, s=140, zorder=6)
+    ax.plot(novadet_cont['lat'], novadet_cont['map'], color=c_glow, linewidth=6.5, alpha=0.22, zorder=4)
+    ax.plot(novadet_cont['lat'][:4], novadet_cont['map'][:4], color=c_nova, linewidth=3.2, linestyle='-', zorder=5,
+            label='NovaDet Frontier (Continuous Area mAP)')
+    ax.plot(novadet_cont['lat'][3:], novadet_cont['map'][3:], color=c_nova, linewidth=2.8, linestyle='--', zorder=5)
+    ax.scatter(novadet_cont['lat'][:-1], novadet_cont['map'][:-1], color='#ffffff', edgecolor=c_nova, linewidth=2.4, s=125, zorder=6)
+    # Gold star at Peak 95.09% Cont
+    ax.scatter([novadet_cont['lat'][-1]], [novadet_cont['map'][-1]], color='#fef08a', edgecolor='#eab308', linewidth=2.0, s=260, marker='*', zorder=8)
 
-    # NovaDet Point Labels
-    ax.annotate("NovaDet-Slim v2 WiSE-FT (576)\n90.30% Cont / 85.95% 11p (23.4 FPS Fwd)",
-                (novadet_cont['lat'][0], novadet_cont['map'][0]),
-                xytext=(-20, 22), textcoords='offset points',
-                fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
-                arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
-                path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
-
-    ax.annotate("NovaDet-Pro (640, Fused)\n90.79% Cont / 86.10% 11p (14.4 FPS)",
-                (novadet_cont['lat'][1], novadet_cont['map'][1]),
-                xytext=(15, 22), textcoords='offset points',
-                fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
-                arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
-                path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
-
-    ax.annotate("2-Basin WBF (640, 2-View)\n92.07% Cont / 86.89% 11p (7.0 FPS)",
-                (novadet_cont['lat'][2], novadet_cont['map'][2]),
-                xytext=(-15, -34), textcoords='offset points',
-                fontsize=9.0, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
-                arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
-                path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
-
-    # NovaDet Official 11-point Line
+    # Full NovaDet Official 11-point Curve (crossing 90.00%!)
     c_11p = '#10b981' if is_dark else '#059669'
-    ax.plot(novadet_11p['lat'], novadet_11p['map'], color=c_11p, linestyle='-.', linewidth=2.2, alpha=0.85, zorder=4,
-            label='NovaDet (Official 11-point mAP)')
-    ax.scatter(novadet_11p['lat'], novadet_11p['map'], color=c_11p, edgecolor='#ffffff', linewidth=1.5, s=80, zorder=5)
+    ax.plot(novadet_11p['lat'], novadet_11p['map'], color='#34d399', linewidth=5.0, alpha=0.16, zorder=4)
+    ax.plot(novadet_11p['lat'][:4], novadet_11p['map'][:4], color=c_11p, linestyle='-.', linewidth=2.4, alpha=0.92, zorder=5,
+            label='NovaDet Frontier (Official VOC07 11-point mAP)')
+    ax.plot(novadet_11p['lat'][3:], novadet_11p['map'][3:], color=c_11p, linestyle='--', linewidth=2.4, alpha=0.92, zorder=5)
+    ax.scatter(novadet_11p['lat'][:-1], novadet_11p['map'][:-1], color=c_11p, edgecolor='#ffffff', linewidth=1.5, s=85, zorder=6)
+    # Gold star right on the 90.00% 11-point barrier!
+    ax.scatter([novadet_11p['lat'][-1]], [novadet_11p['map'][-1]], color='#fef08a', edgecolor='#10b981', linewidth=2.0, s=250, marker='*', zorder=8,
+               label='★ 4-Basin SOTA Ceiling (95.09% Cont / 90.00% 11p)')
+
+    # Key Point Callout Labels along both curves
+    ax.annotate("Slim v2 WiSE-FT (576)\n90.30% Cont / 85.95% 11p\n(23.4 FPS Fwd)",
+                (novadet_cont['lat'][0], novadet_cont['map'][0]),
+                xytext=(-38, 18), textcoords='offset points',
+                fontsize=8.6, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
+                arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
+                path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
+
+    ax.annotate("NovaDet-Pro (640)\n90.79% Cont / 86.10% 11p (14.4 FPS)",
+                (novadet_cont['lat'][1], novadet_cont['map'][1]),
+                xytext=(12, 22), textcoords='offset points',
+                fontsize=8.6, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
+                arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
+                path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
+
+    ax.annotate("2-Basin 4-View\n92.47% Cont / 87.19% 11p",
+                (novadet_cont['lat'][3], novadet_cont['map'][3]),
+                xytext=(-18, 16), textcoords='offset points',
+                fontsize=8.5, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
+                arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
+                path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
+
+    ax.annotate("3-Basin\n94.84% / 89.41%",
+                (novadet_cont['lat'][4], novadet_cont['map'][4]),
+                xytext=(-48, 10), textcoords='offset points',
+                fontsize=8.3, color='#94a3b8' if is_dark else '#475569', ha='center', weight='bold',
+                arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.0),
+                path_effects=[pe.withStroke(linewidth=3.2, foreground=stroke_color)])
+
+    ax.annotate("★ 4-Basin Ceiling\n95.09% Cont",
+                (novadet_cont['lat'][5], novadet_cont['map'][5]),
+                xytext=(-6, 15), textcoords='offset points',
+                fontsize=9.2, color='#fde047' if is_dark else '#b45309', ha='center', weight='bold',
+                path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
+
+    ax.annotate("★ 90.00% 11-Point SOTA!\n(4-Basin Cross-Backbone)",
+                (novadet_11p['lat'][5], novadet_11p['map'][5]),
+                xytext=(-32, -38), textcoords='offset points',
+                fontsize=8.8, color='#34d399' if is_dark else '#047857', ha='center', weight='bold',
+                arrowprops=dict(arrowstyle="->", color='#fde047', lw=1.3),
+                path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
 
     # 90% Target Line
-    ax.axhline(90.0, color='#eab308' if is_dark else '#ca8a04', linestyle=':', linewidth=1.8, alpha=0.8, zorder=2)
-    ax.text(12, 90.25, '★ 90.0% mAP Target Barrier', color='#fde047' if is_dark else '#a16207', fontsize=10.0, weight='bold', ha='left',
+    ax.axhline(90.0, color='#eab308' if is_dark else '#ca8a04', linestyle=':', linewidth=1.8, alpha=0.85, zorder=2)
+    ax.text(10.3, 90.30, '★ 90.0% mAP Target Barrier', color='#fde047' if is_dark else '#a16207', fontsize=9.8, weight='bold', ha='left',
             path_effects=[pe.withStroke(linewidth=3, foreground=stroke_color)])
 
     # 20 FPS Boundary Line
