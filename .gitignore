@@ -15,9 +15,11 @@ scratch/cache_tier2*/
 *.tar
 *.tar.gz
 
-# Checkpoints (keep best only)
+# Checkpoints (keep milestone champions in Git LFS)
 checkpoints/*.pt
 !checkpoints/novadet_best.pt
+!checkpoints/novadet_v2_wise_ft.pt
+!checkpoints/novadet_pro_best.pt
 
 # Gemini / AGY local configuration artifacts (handled globally in ~/.gemini/)
 GEMINI.md
