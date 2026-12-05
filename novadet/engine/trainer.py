@@ -464,18 +464,33 @@ class Trainer:
         model: NovaDet = None,
         train_config: TrainConfig = None,
         device: str = None,
+        use_amp: bool = None,
     ):
         self.config = train_config or TrainConfig()
         self.device = device or get_device()
+        self.device_type = torch.device(self.device).type
+
+        # CUDA Automatic Mixed Precision (bf16 on L4/A100, fp16 + GradScaler on T4)
+        if use_amp is None:
+            self.use_amp = (self.device_type == "cuda")
+        else:
+            self.use_amp = bool(use_amp) and (self.device_type == "cuda")
+        if self.use_amp and torch.cuda.is_bf16_supported():
+            self.amp_dtype = torch.bfloat16
+            self.scaler = torch.amp.GradScaler("cuda", enabled=False)
+        else:
+            self.amp_dtype = torch.float16
+            self.scaler = torch.amp.GradScaler("cuda", enabled=self.use_amp)
         
         # Model
         if model is None:
             model = NovaDet(num_classes=ModelConfig().num_classes)
         self.model = model.to(self.device)
+        self.num_classes = getattr(self.model, 'num_classes', ModelConfig().num_classes)
         
         # Loss
         self.criterion = CombinedDetectionLoss(
-            num_classes=ModelConfig().num_classes,
+            num_classes=self.num_classes,
             cls_weight=self.config.cls_weight,
             reg_weight=self.config.reg_weight,
             ctr_weight=self.config.ctr_weight,
@@ -546,7 +561,7 @@ class Trainer:
                 topk=getattr(self.config, 'tal_topk', 13),
                 alpha=getattr(self.config, 'tal_alpha', 1.0),
                 beta=getattr(self.config, 'tal_beta', 6.0),
-                num_classes=ModelConfig().num_classes,
+                num_classes=self.num_classes,
                 use_scale_aware=getattr(self.config, 'tal_scale_aware', False),
                 beta_small=getattr(self.config, 'tal_beta_small', 3.5),
             )
@@ -554,13 +569,13 @@ class Trainer:
             self.target_assigner = ATSSAssigner(
                 strides=FPN_STRIDES,
                 topk=getattr(self.config, 'atss_topk', 9),
-                num_classes=ModelConfig().num_classes,
+                num_classes=self.num_classes,
             )
         else:
             self.target_assigner = FCOSTargetAssigner(
                 strides=FPN_STRIDES,
                 object_sizes=self.config.object_sizes_of_interest,
-                num_classes=ModelConfig().num_classes,
+                num_classes=self.num_classes,
                 center_sampling_radius=getattr(self.config, 'center_sampling_radius', 0.0),
                 overlap_criterion=getattr(self.config, 'overlap_criterion', 'area'),
                 centerness_target_power=getattr(self.config, 'centerness_target_power', 0.5),
@@ -574,7 +589,7 @@ class Trainer:
         if getattr(self.config, 'use_distillation', False):
             from novadet.losses import CrossBasinDistillationLoss
             self.kd_loss_fn = CrossBasinDistillationLoss(
-                num_classes=ModelConfig().num_classes,
+                num_classes=self.num_classes,
                 cls_weight=getattr(self.config, 'kd_cls_weight', 0.5),
                 reg_weight=getattr(self.config, 'kd_reg_weight', 0.25),
             )
@@ -592,6 +607,104 @@ class Trainer:
         if self.ema is not None:
             return self.ema.ema
         return self.model
+
+    def train_step(self, images: torch.Tensor, targets: list[dict], step_scheduler: bool = False) -> dict[str, float]:
+        """Execute one AMP-safe forward + TAL/loss + backward + optimizer step.
+
+        Casts pyramid predictions to FP32 before TAL assignment and CIoU/QFL loss
+        to eliminate FP16 overflow while preserving full bf16/fp16 Tensor Core speed
+        on backbone, FPN, and decoupled head towers.
+        """
+        self.model.train()
+        images = images.to(self.device, non_blocking=(self.device_type == "cuda"))
+
+        with torch.amp.autocast("cuda", dtype=self.amp_dtype, enabled=self.use_amp):
+            predictions = self.model(images)
+
+        # Cast head outputs to FP32 for numerically stable TAL assignment & CIoU/QFL
+        cls_levels = [p.float() for p in predictions["cls_logits"]]
+        bbox_levels = [p.float() for p in predictions["bbox_pred"]]
+        ctr_levels = [p.float() for p in predictions["centerness"]]
+        dist_levels = [p.float() for p in predictions["bbox_dist"]] if "bbox_dist" in predictions else None
+
+        total_batch_loss = torch.tensor(0.0, device=self.device)
+        batch_loss_dict = {"cls": 0.0, "reg": 0.0, "ctr": 0.0}
+
+        feature_sizes = [(p.shape[2], p.shape[3]) for p in cls_levels]
+        points_per_level = generate_points(feature_sizes, FPN_STRIDES, self.device)
+        all_points = torch.cat(points_per_level, dim=0)
+        all_strides = torch.cat([
+            torch.full((pts.shape[0],), s, dtype=torch.float32, device=self.device)
+            for pts, s in zip(points_per_level, FPN_STRIDES)
+        ])
+
+        bs = images.shape[0]
+        for img_idx in range(bs):
+            gt_boxes = targets[img_idx]["boxes"].to(self.device)
+            gt_labels = targets[img_idx]["labels"].to(self.device)
+
+            cls_logits = torch.cat([p[img_idx].permute(1, 2, 0).reshape(-1, p.shape[1]) for p in cls_levels], dim=0)
+            bbox_pred = torch.cat([p[img_idx].permute(1, 2, 0).reshape(-1, 4) for p in bbox_levels], dim=0)
+            centerness = torch.cat([p[img_idx].permute(1, 2, 0).reshape(-1, 1) for p in ctr_levels], dim=0)
+            bbox_dist = (
+                torch.cat([p[img_idx].permute(1, 2, 0).reshape(-1, p.shape[1]) for p in dist_levels], dim=0)
+                if dist_levels is not None else None
+            )
+
+            pred_boxes = decode_boxes(all_points, bbox_pred)
+
+            if isinstance(self.target_assigner, TaskAlignedAssigner):
+                target_scores, target_boxes, _ = self.target_assigner.assign(
+                    cls_logits.sigmoid().detach(), pred_boxes.detach(), all_points, gt_boxes, gt_labels
+                )
+                cls_targets = target_scores
+                ctr_targets = None
+            else:
+                cls_targets, reg_targets, ctr_targets = self.target_assigner.assign(
+                    points_per_level, gt_boxes, gt_labels
+                )
+                pos_mask = cls_targets > 0
+                target_boxes = decode_boxes(all_points, reg_targets) if pos_mask.sum() > 0 else reg_targets
+
+            target_dist = (
+                torch.stack([
+                    (all_points[:, 0] - target_boxes[:, 0]) / all_strides,
+                    (all_points[:, 1] - target_boxes[:, 1]) / all_strides,
+                    (target_boxes[:, 2] - all_points[:, 0]) / all_strides,
+                    (target_boxes[:, 3] - all_points[:, 1]) / all_strides,
+                ], dim=1)
+                if bbox_dist is not None else None
+            )
+
+            loss_dict = self.criterion(
+                cls_logits, pred_boxes, centerness,
+                cls_targets, target_boxes, ctr_targets,
+                bbox_dist=bbox_dist, target_dist=target_dist,
+            )
+            total_batch_loss = total_batch_loss + loss_dict["total"] / bs
+            for k in batch_loss_dict:
+                batch_loss_dict[k] += loss_dict[k].item() / bs
+
+        self.optimizer.zero_grad(set_to_none=True)
+        if self.scaler.is_enabled():
+            self.scaler.scale(total_batch_loss).backward()
+            self.scaler.unscale_(self.optimizer)
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.gradient_clip_norm)
+            self.scaler.step(self.optimizer)
+            self.scaler.update()
+        else:
+            total_batch_loss.backward()
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.gradient_clip_norm)
+            self.optimizer.step()
+
+        if step_scheduler and self.scheduler is not None:
+            self.scheduler.step()
+        if self.ema is not None:
+            self.ema.update(self.model)
+        self.global_step += 1
+
+        batch_loss_dict["total"] = float(total_batch_loss.item())
+        return batch_loss_dict
     
     def train_one_run(self, dataloader, time_limit: int = None, batch_budget: int = None) -> dict:
         """

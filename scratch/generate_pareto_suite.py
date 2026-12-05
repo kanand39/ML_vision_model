@@ -199,12 +199,29 @@ def plot_voc_chart(theme="dark", output_filename="pareto_voc_dark.png"):
     ax.scatter([novadet_11p['lat'][-1]], [novadet_11p['map'][-1]], color='#fef08a', edgecolor='#10b981', linewidth=2.0, s=250, marker='*', zorder=8,
                label='★ 4-Basin SOTA Ceiling (95.09% Cont / 90.00% 11p)')
 
+    # CoreML Apple Neural Engine FP16 Breakthrough Point (Slim v2 @ 18.62ms / 53.71 FPS!)
+    ane_lat = 18.62
+    ane_cont = 90.30
+    ane_11p = 85.95
+    ax.plot([ane_lat, novadet_cont['lat'][0]], [ane_cont, novadet_cont['map'][0]],
+            color='#facc15', linestyle=':', linewidth=2.2, alpha=0.9, zorder=5)
+    ax.scatter([ane_lat], [ane_cont], color='#facc15', edgecolor='#ffffff', linewidth=2.0,
+               s=185, marker='D', zorder=8, label='◆ Slim v2 CoreML ANE FP16 (53.7 FPS / 18.6ms)')
+    ax.scatter([ane_lat], [ane_11p], color='#facc15', edgecolor='#10b981', linewidth=1.6,
+               s=115, marker='D', zorder=7)
+    ax.annotate("Slim v2 CoreML ANE\n53.7 FPS (18.6ms) — 2.3x MPS\n90.30% Cont / 85.95% 11p",
+                (ane_lat, ane_cont),
+                xytext=(10, 22), textcoords='offset points',
+                fontsize=8.6, color='#fde047' if is_dark else '#b45309', ha='left', weight='bold',
+                arrowprops=dict(arrowstyle="->", color='#facc15', lw=1.4),
+                path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
+
     # Key Point Callout Labels along both curves
-    ax.annotate("Slim v2 WiSE-FT (576)\n90.30% Cont / 85.95% 11p\n(23.4 FPS Fwd)",
+    ax.annotate("Slim v2 MPS (576)\n23.4 FPS Fwd (42.8ms)",
                 (novadet_cont['lat'][0], novadet_cont['map'][0]),
-                xytext=(-38, 18), textcoords='offset points',
-                fontsize=8.6, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
-                arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.2),
+                xytext=(0, -34), textcoords='offset points',
+                fontsize=8.2, color='#38bdf8' if is_dark else '#0369a1', ha='center', weight='bold',
+                arrowprops=dict(arrowstyle="->", color=c_nova, lw=1.1),
                 path_effects=[pe.withStroke(linewidth=3.5, foreground=stroke_color)])
 
     ax.annotate("NovaDet-Pro (640)\n90.79% Cont / 86.10% 11p (14.4 FPS)",

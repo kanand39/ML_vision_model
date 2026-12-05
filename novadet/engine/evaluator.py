@@ -339,3 +339,121 @@ class Evaluator:
     def quick_eval(self, model, dataloader, num_batches: int = 10) -> dict:
         """Quick evaluation on a subset for iterative feedback."""
         return self.evaluate(model, dataloader, max_batches=num_batches)
+
+
+class COCOEvaluator:
+    """Official MS COCO evaluator (AP@[.50:.95], AP50, AP75, AP_S/M/L) via pycocotools."""
+
+    def __init__(
+        self,
+        ann_file: str,
+        score_threshold: float = 0.005,
+        nms_threshold: float = 0.55,
+        device: str = None,
+        centerness_power: float = 0.0,
+        max_detections: int = 100,
+    ):
+        self.ann_file = ann_file
+        self.score_threshold = score_threshold
+        self.nms_threshold = nms_threshold
+        self.device = torch.device(device or get_device())
+        self.centerness_power = centerness_power
+        self.max_detections = max_detections
+
+    @torch.no_grad()
+    def evaluate(self, model, dataloader, max_batches: int = None) -> dict:
+        """Run model over COCO val loader and compute official pycocotools COCOeval metrics."""
+        from pycocotools.coco import COCO
+        from pycocotools.cocoeval import COCOeval
+        from novadet.data.coco_dataset import CONTIGUOUS_TO_COCO_CAT_ID
+
+        model.eval()
+        coco_gt = COCO(self.ann_file)
+        coco_results = []
+        evaluated_img_ids = []
+        total_images = 0
+        total_time = 0.0
+
+        for batch_idx, (images, targets) in enumerate(tqdm(dataloader, desc="COCO Evaluating")):
+            if max_batches is not None and batch_idx >= max_batches:
+                break
+
+            images = images.to(self.device)
+            batch_size = images.shape[0]
+            h_in, w_in = images.shape[2], images.shape[3]
+            image_sizes = [(h_in, w_in)] * batch_size
+
+            t0 = time.time()
+            predictions = model.predict(
+                images,
+                image_sizes=image_sizes,
+                score_threshold=self.score_threshold,
+                nms_threshold=self.nms_threshold,
+                max_detections=self.max_detections,
+                centerness_power=self.centerness_power,
+            )
+            if self.device.type == "cuda":
+                torch.cuda.synchronize()
+            elif self.device.type == "mps":
+                torch.mps.synchronize()
+            total_time += time.time() - t0
+            total_images += batch_size
+
+            for pred, target in zip(predictions, targets):
+                img_id = int(target["image_id"])
+                evaluated_img_ids.append(img_id)
+                orig_h, orig_w = target.get("orig_size", (h_in, w_in))
+                # get_val_transform uses aspect-preserving top-left letterbox scaling:
+                # scale = min(w_in / orig_w, h_in / orig_h)
+                lb_scale = min(float(w_in) / float(orig_w), float(h_in) / float(orig_h))
+                inv_scale = 1.0 / max(lb_scale, 1e-9)
+
+                boxes = pred["boxes"].detach().cpu().numpy()
+                scores = pred["scores"].detach().cpu().numpy()
+                labels = pred["labels"].detach().cpu().numpy()
+
+                for box, score, label in zip(boxes, scores, labels):
+                    x1 = float(box[0]) * inv_scale
+                    y1 = float(box[1]) * inv_scale
+                    bw = max(0.0, float(box[2] - box[0]) * inv_scale)
+                    bh = max(0.0, float(box[3] - box[1]) * inv_scale)
+                    # Model outputs 0-indexed class labels (0..79) -> contiguous 1..80 -> COCO cat_id
+                    cat_id = CONTIGUOUS_TO_COCO_CAT_ID.get(int(label) + 1)
+                    if cat_id is None or bw <= 0.0 or bh <= 0.0:
+                        continue
+                    coco_results.append(
+                        {
+                            "image_id": img_id,
+                            "category_id": cat_id,
+                            "bbox": [round(x1, 2), round(y1, 2), round(bw, 2), round(bh, 2)],
+                            "score": round(float(score), 5),
+                        }
+                    )
+
+        fps = total_images / max(total_time, 1e-6)
+        if not coco_results:
+            return {
+                "AP": 0.0, "AP50": 0.0, "AP75": 0.0,
+                "AP_S": 0.0, "AP_M": 0.0, "AP_L": 0.0,
+                "AR100": 0.0, "fps": float(fps), "total_images": total_images,
+            }
+
+        coco_dt = coco_gt.loadRes(coco_results)
+        coco_eval = COCOeval(coco_gt, coco_dt, "bbox")
+        coco_eval.params.imgIds = evaluated_img_ids
+        coco_eval.evaluate()
+        coco_eval.accumulate()
+        coco_eval.summarize()
+
+        stats = coco_eval.stats
+        return {
+            "AP": float(stats[0]),
+            "AP50": float(stats[1]),
+            "AP75": float(stats[2]),
+            "AP_S": float(stats[3]),
+            "AP_M": float(stats[4]),
+            "AP_L": float(stats[5]),
+            "AR100": float(stats[8]),
+            "fps": float(fps),
+            "total_images": total_images,
+        }

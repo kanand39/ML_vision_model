@@ -200,8 +200,14 @@ git lfs pull   # Pull champion checkpoint weights
 Run live object detection + zero-training **ByteTrack multi-object tracking** (8-state Kalman filter, persistent `#ID` pills, decaying motion trails) through your webcam or video:
 
 ```bash
-# Default camera with live ByteTrack multi-object tracking enabled
+# Default camera with live ByteTrack multi-object tracking enabled (PyTorch MPS)
 python demo.py
+
+# Run live webcam + ByteTrack at 50+ FPS on Apple Neural Engine (CoreML FP16)
+python demo.py --backend coreml
+
+# Run on Raspberry Pi 5 / ARM CPU via ONNX Runtime (4 threads)
+python demo.py --backend ort --checkpoint checkpoints/novadet_nano_best.pt --image-size 416
 
 # Disable tracking (raw per-frame detections only)
 python demo.py --no-track
@@ -238,11 +244,17 @@ python evaluate.py --max-batches 10
 
 ### 4. Training & Reproduction
 
-Train NovaDet-Slim v2 from official COCO pre-trained weights on the clean dataset partition:
+Train NovaDet-Slim v2 from official COCO pre-trained weights on the clean VOC partition, or launch 80-class MS COCO 2017 training on Colab Pro (L4/A100):
 
 ```bash
+# Pascal VOC 07+12 (Apple Silicon MPS)
 python train_overnight.py --backbone resnet50 --pretrained-source coco_v2 --num-passes 6 --lr 1e-4 --batch-size 4 --image-size 576
+
+# MS COCO 2017 80-Class (Colab Pro L4/A100 with CUDA BF16 AMP + Drive resume)
+python train_coco.py --data-root /content/coco --save-dir /content/drive/MyDrive/NovaDet_COCO --epochs 12 --batch-size 32 --image-size 576 --resume auto
 ```
+
+Or open the turnkey Colab notebook directly: [`notebooks/train_coco_colab.ipynb`](notebooks/train_coco_colab.ipynb).
 
 ### 5. Exporting Checkpoints (TorchScript, ONNX INT8 & CoreML ANE)
 

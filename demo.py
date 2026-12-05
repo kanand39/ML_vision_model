@@ -37,6 +37,7 @@ from torchvision import transforms
 
 from config import CHECKPOINT_DIR, VOC_CLASSES, get_device
 from novadet.model import NovaDet
+from novadet.runtime import CoreMLDetector, ONNXDetector
 from novadet.tracker import ByteTracker
 
 # ─── Curated Modern Palette for Pascal VOC (20 Classes) ──────────────────────
@@ -247,12 +248,26 @@ def main():
     parser.add_argument("--nms-threshold", type=float, default=0.5, help="NMS IoU threshold (default: 0.5)")
     parser.add_argument("--no-fuse", action="store_true", help="Disable Conv+BN fusion")
     parser.add_argument("--no-track", action="store_true", help="Disable ByteTrack multi-object ID tracking in video/webcam streams")
+    parser.add_argument(
+        "--backend",
+        type=str,
+        default="pytorch",
+        choices=["pytorch", "coreml", "ort"],
+        help="Inference backend: 'pytorch' (MPS/CUDA), 'coreml' (Apple Neural Engine FP16), or 'ort' (ONNX Runtime CPU/RPi 5)",
+    )
+    parser.add_argument("--model-path", type=str, default=None, help="Optional pre-exported .mlpackage or .onnx path for coreml/ort backends")
+    parser.add_argument("--threads", type=int, default=4, help="CPU thread count for ONNX Runtime backend (default: 4)")
     parser.add_argument("--save-only", action="store_true", help="Save predictions without opening GUI window")
     args = parser.parse_args()
 
     device_str = get_device()
     device = torch.device(device_str)
-    device_label = "Apple Silicon (MPS)" if device_str == "mps" else ("NVIDIA GPU (CUDA)" if device_str == "cuda" else "CPU")
+    if args.backend == "coreml":
+        device_label = "Apple Neural Engine (CoreML FP16)"
+    elif args.backend == "ort":
+        device_label = f"ONNX Runtime ({args.threads}T CPU)"
+    else:
+        device_label = "Apple Silicon (MPS)" if device_str == "mps" else ("NVIDIA GPU (CUDA)" if device_str == "cuda" else "CPU")
 
     # Locate checkpoint (prioritize v2 WiSE-FT / v2 champion, fallback to legacy best or latest)
     if args.checkpoint:
@@ -265,25 +280,76 @@ def main():
                 ckpt_path = candidate
                 break
 
-    if not ckpt_path.exists():
+    if args.model_path is None and not ckpt_path.exists():
         print(f"❌ Checkpoint not found at: {ckpt_path}")
         return
 
     print(f"\n{'='*70}")
     print(f"🚀 NOVADET REAL-TIME DETECTION DEMO")
-    print(f"Device: {device_label} | Checkpoint: {ckpt_path.name}")
+    print(f"Backend: {args.backend.upper()} ({device_label}) | Model: {Path(args.model_path).name if args.model_path else ckpt_path.name}")
     print(f"Input Source: {args.source} | Resolution: {args.image_size}px | Init Threshold: {args.threshold:.2f}")
     print(f"{'='*70}\n")
 
-    print("📂 Loading NovaDet model...")
-    model, _ = NovaDet.load_checkpoint(str(ckpt_path), device=device)
-    model.eval()
-
+    model = None
+    runner = None
     is_fused = False
-    if not args.no_fuse:
-        print("⚡ Fusing Conv2d and BatchNorm2d layers for ultra-low latency...")
-        model.fuse()
+
+    if args.backend == "pytorch":
+        print("📂 Loading NovaDet PyTorch model...")
+        model, _ = NovaDet.load_checkpoint(str(ckpt_path), device=device)
+        model.eval()
+        if not args.no_fuse:
+            print("⚡ Fusing Conv2d and BatchNorm2d layers for ultra-low latency...")
+            model.fuse()
+            is_fused = True
+    elif args.backend == "coreml":
+        export_dir = Path(CHECKPOINT_DIR) / "exported"
+        export_dir.mkdir(parents=True, exist_ok=True)
+        mlpkg_path = Path(args.model_path) if args.model_path else export_dir / f"{ckpt_path.stem}_{args.image_size}_ane.mlpackage"
+        if not mlpkg_path.exists():
+            print(f"⚙️ Auto-exporting fused CoreML ANE FP16 package to {mlpkg_path}...")
+            tmp_model, _ = NovaDet.load_checkpoint(str(ckpt_path), device="cpu")
+            tmp_model.eval()
+            tmp_model.export_coreml(str(mlpkg_path), image_size=args.image_size, fp16=True, fuse=True)
+            del tmp_model
+        print(f"⚡ Loading CoreML ANE model: {mlpkg_path.name}...")
+        runner = CoreMLDetector(mlpkg_path, image_size=args.image_size, num_classes=len(VOC_CLASSES))
         is_fused = True
+    elif args.backend == "ort":
+        export_dir = Path(CHECKPOINT_DIR) / "exported"
+        export_dir.mkdir(parents=True, exist_ok=True)
+        onnx_path = Path(args.model_path) if args.model_path else export_dir / f"{ckpt_path.stem}_{args.image_size}_fp32.onnx"
+        if not onnx_path.exists():
+            print(f"⚙️ Auto-exporting fused ONNX model to {onnx_path}...")
+            tmp_model, _ = NovaDet.load_checkpoint(str(ckpt_path), device="cpu")
+            tmp_model.eval()
+            tmp_model.export_onnx(str(onnx_path), image_size=args.image_size, fuse=True)
+            del tmp_model
+        print(f"⚡ Loading ONNX Runtime model ({args.threads} threads): {onnx_path.name}...")
+        runner = ONNXDetector(onnx_path, image_size=args.image_size, num_classes=len(VOC_CLASSES), threads=args.threads)
+        is_fused = True
+
+    def run_inference(input_cpu_tensor: torch.Tensor) -> dict[str, torch.Tensor]:
+        if runner is not None:
+            return runner.predict(
+                input_cpu_tensor.numpy(),
+                score_threshold=0.035,
+                nms_threshold=args.nms_threshold,
+                centerness_power=0.0,
+            )
+        with torch.no_grad():
+            res = model.predict(
+                input_cpu_tensor.to(device),
+                image_sizes=[(args.image_size, args.image_size)],
+                score_threshold=0.035,
+                nms_threshold=args.nms_threshold,
+                centerness_power=0.0,
+            )[0]
+        if device.type == "mps":
+            torch.mps.synchronize()
+        elif device.type == "cuda":
+            torch.cuda.synchronize()
+        return res
 
     # Image normalization transform
     img_transform = transforms.Compose(
@@ -328,20 +394,13 @@ def main():
             frame = cv2.imread(str(source_path))
             h_orig, w_orig = frame.shape[:2]
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            input_tensor = img_transform(rgb).unsqueeze(0).to(device)
+            input_tensor = img_transform(rgb).unsqueeze(0)
 
             t0 = time.time()
-            with torch.no_grad():
-                results = model.predict(
-                    input_tensor,
-                    image_sizes=[(args.image_size, args.image_size)],
-                    score_threshold=0.035,
-                    nms_threshold=args.nms_threshold,
-                    centerness_power=0.0,
-                )
+            pred = run_inference(input_tensor)
             dur = (time.time() - t0) * 1000
 
-            annotated, count = draw_detections(frame, results[0], args.threshold, model_size=args.image_size)
+            annotated, count = draw_detections(frame, pred, args.threshold, model_size=args.image_size)
             annotated = draw_hud(annotated, 1000.0 / max(dur, 1e-4), dur, args.threshold, count, device_label, is_fused)
 
             out_dir = PROJECT_ROOT / "detections"
@@ -393,27 +452,16 @@ def main():
 
             h_orig, w_orig = frame.shape[:2]
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            input_tensor = img_transform(rgb).unsqueeze(0).to(device)
+            input_tensor = img_transform(rgb).unsqueeze(0)
 
             t0 = time.time()
-            with torch.no_grad():
-                results = model.predict(
-                    input_tensor,
-                    image_sizes=[(args.image_size, args.image_size)],
-                    score_threshold=0.035,
-                    nms_threshold=args.nms_threshold,
-                    centerness_power=0.0,
-                )
-            if device.type == "mps":
-                torch.mps.synchronize()
-            elif device.type == "cuda":
-                torch.cuda.synchronize()
+            pred = run_inference(input_tensor)
 
             if tracking_enabled:
                 active_tracks = tracker.update(
-                    results[0]["boxes"],
-                    results[0]["scores"],
-                    results[0]["labels"],
+                    pred["boxes"],
+                    pred["scores"],
+                    pred["labels"],
                     high_thresh=cur_thresh,
                 )
 
@@ -425,7 +473,7 @@ def main():
             if tracking_enabled:
                 annotated_frame, det_count = draw_tracks(frame, active_tracks, model_size=args.image_size)
             else:
-                annotated_frame, det_count = draw_detections(frame, results[0], cur_thresh, model_size=args.image_size)
+                annotated_frame, det_count = draw_detections(frame, pred, cur_thresh, model_size=args.image_size)
             annotated_frame = draw_hud(
                 annotated_frame,
                 fps=fps_smooth,
@@ -471,8 +519,8 @@ def main():
                 cv2.imwrite(str(snap_path), annotated_frame)
                 print(f"📸 Saved snapshot to: {snap_path}")
             elif key in (ord("f"), ord("F")):
-                if is_fused:
-                    print("⚠️ Model is already fused. Re-initialize model to unfuse.")
+                if is_fused or model is None:
+                    print("⚠️ Model is already fused (or running exported ANE/ORT backend).")
                 else:
                     model.fuse()
                     is_fused = True
