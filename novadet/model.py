@@ -45,6 +45,7 @@ class NovaDet(nn.Module):
         pretrained_backbone: bool = True,
         pretrained_source: str = 'imagenet',
         fpn_channels: int = 256,
+        head_convs: int = 4,
         freeze_backbone_stages: int = 1,
         use_deformable: bool = False,
         use_pafpn: bool = False,
@@ -77,6 +78,8 @@ class NovaDet(nn.Module):
         
         self.num_classes = num_classes
         self.backbone_type = backbone_type
+        self.fpn_channels = fpn_channels
+        self.head_convs = head_convs
         self.strides = FPN_STRIDES
         self.use_deformable = use_deformable
         self.use_pafpn = use_pafpn
@@ -145,7 +148,7 @@ class NovaDet(nn.Module):
         self.head = FCOSHead(
             in_channels=fpn_channels,
             num_classes=num_classes,
-            num_convs=4,
+            num_convs=head_convs,
             num_levels=num_levels,
             use_deformable=use_deformable,
             use_task_aligned=use_task_aligned,
@@ -277,6 +280,8 @@ class NovaDet(nn.Module):
             'model_state_dict': self.state_dict(),
             'num_classes': self.num_classes,
             'backbone_type': getattr(self, 'backbone_type', 'resnet50'),
+            'fpn_channels': getattr(self, 'fpn_channels', 256),
+            'head_convs': getattr(self, 'head_convs', 4),
             'use_deformable': getattr(self, 'use_deformable', False),
             'use_pafpn': getattr(self, 'use_pafpn', False),
             'use_task_aligned': getattr(self, 'use_task_aligned', False),
@@ -368,7 +373,9 @@ class NovaDet(nn.Module):
         reg_max = checkpoint.get('reg_max', 16)
         has_c2_bridge = any('c2_bridge' in k for k in checkpoint['model_state_dict'].keys())
         use_c2_bridge = checkpoint.get('use_c2_bridge', has_c2_bridge)
-        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head, use_ctr_modulation=use_ctr_modulation, use_cross_task_highway=use_cross_task_highway, scale_gated_highway=scale_gated_highway, use_aniso_refine=use_aniso_refine, use_hierarchical_dense=use_hierarchical_dense, scale_gated_hierarchical=scale_gated_hierarchical, use_aniso_scale=use_aniso_scale, use_res_upsample=use_res_upsample, use_dfl=use_dfl, reg_max=reg_max, use_c2_bridge=use_c2_bridge)
+        fpn_ch = checkpoint.get('fpn_channels', int(checkpoint['model_state_dict']['fpn.lateral_convs.0.weight'].shape[0]))
+        head_convs = checkpoint.get('head_convs', 4)
+        model = cls(num_classes=nc, backbone_type=bb_type, pretrained_backbone=False, fpn_channels=fpn_ch, head_convs=head_convs, use_deformable=use_deform, use_pafpn=use_pafpn, use_task_aligned=use_tal, use_sppf=use_sppf, use_bifpn_skips=use_bifpn_skips, use_geom_centerness=use_geom_ctr, use_coord_attn=use_coord_attn, use_residual_tower=use_res_tower, use_strip_conv=use_strip_conv, use_rfb=use_rfb, use_dilated_context=use_dilated, use_scale_aware=use_scale_aware, use_level_scales=use_level_scales, use_struct_context=use_struct_context, use_dense_head=use_dense_head, use_ctr_modulation=use_ctr_modulation, use_cross_task_highway=use_cross_task_highway, scale_gated_highway=scale_gated_highway, use_aniso_refine=use_aniso_refine, use_hierarchical_dense=use_hierarchical_dense, scale_gated_hierarchical=scale_gated_hierarchical, use_aniso_scale=use_aniso_scale, use_res_upsample=use_res_upsample, use_dfl=use_dfl, reg_max=reg_max, use_c2_bridge=use_c2_bridge)
         try:
             model.load_state_dict(checkpoint['model_state_dict'], strict=True)
         except Exception:
@@ -488,6 +495,86 @@ class NovaDet(nn.Module):
                 dynamo=False,
             )
         print(f"Exported ONNX model to {path} (opset={opset_version}, fuse={fuse}, fp16={fp16})")
+        return path
+
+    def export_onnx_int8(
+        self,
+        path: str,
+        image_size: int = 416,
+        fuse: bool = True,
+        opset_version: int = 17,
+    ) -> str:
+        """
+        Export model to dynamically quantized INT8 ONNX (.onnx) for Raspberry Pi 5 / ARM CPU deployment.
+        """
+        import importlib.util
+        import tempfile
+        if importlib.util.find_spec("onnx") is None or importlib.util.find_spec("onnxruntime") is None:
+            raise ImportError(
+                "INT8 ONNX export requires 'onnx' and 'onnxruntime'. Install with: pip install onnx onnxruntime"
+            )
+        from onnxruntime.quantization import QuantType, quantize_dynamic
+        from onnxruntime.quantization.shape_inference import quant_pre_process
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fp32_tmp = str(Path(tmpdir) / "fp32.onnx")
+            prep_tmp = str(Path(tmpdir) / "prepped.onnx")
+            self.export_onnx(fp32_tmp, image_size=image_size, fuse=fuse, fp16=False, opset_version=opset_version)
+            try:
+                quant_pre_process(fp32_tmp, prep_tmp, skip_symbolic_shape=True)
+                src_onnx = prep_tmp
+            except Exception:
+                src_onnx = fp32_tmp
+            quantize_dynamic(
+                model_input=src_onnx,
+                model_output=path,
+                weight_type=QuantType.QUInt8,
+            )
+        print(f"Exported INT8 quantized ONNX model to {path}")
+        return path
+
+    def export_coreml(
+        self,
+        path: str,
+        image_size: int = 576,
+        fuse: bool = True,
+        fp16: bool = True,
+    ) -> str:
+        """
+        Export model to Apple Neural Engine CoreML (.mlpackage) via coremltools.
+        """
+        import importlib.util
+        import sys
+        if importlib.util.find_spec("coremltools") is None:
+            raise ImportError(
+                "CoreML export requires 'coremltools'. Install with: pip install coremltools"
+            )
+        # Guard against optional broken TensorFlow/protobuf C-extension probe inside coremltools._deps
+        had_tf = "tensorflow" in sys.modules
+        if not had_tf:
+            sys.modules["tensorflow"] = None
+        try:
+            import coremltools as ct
+        finally:
+            if not had_tf and sys.modules.get("tensorflow") is None:
+                sys.modules.pop("tensorflow", None)
+
+        # Trace in FP32 on CPU, then let coremltools lower cleanly to FP16 mlprogram for ANE
+        cpu_self = self.to("cpu")
+        wrapper, dummy = cpu_self._prepare_for_export(image_size=image_size, fuse=fuse, fp16=False)
+        with torch.no_grad():
+            traced = torch.jit.trace(wrapper, dummy)
+
+        precision = ct.precision.FLOAT16 if fp16 else ct.precision.FLOAT32
+        mlmodel = ct.convert(
+            traced,
+            inputs=[ct.TensorType(name="images", shape=dummy.shape)],
+            convert_to="mlprogram",
+            compute_precision=precision,
+            minimum_deployment_target=ct.target.macOS13,
+        )
+        mlmodel.save(path)
+        print(f"Exported CoreML .mlpackage to {path} (fp16={fp16}, fuse={fuse})")
         return path
     
     def load_head_from_checkpoint(self, checkpoint_path: str):

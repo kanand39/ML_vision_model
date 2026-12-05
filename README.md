@@ -1,6 +1,6 @@
 # NovaDet 🔍⚡
 
-> **A State-of-the-Art Anchor-Free Object Detector built in PyTorch, achieving 90.30% Continuous mAP (85.95% 11-point mAP) in real time at 23.35 FPS fwd / 20.81 FPS E2E on Apple Silicon, 92.47% Continuous mAP (87.19% 11p) via Custom Dual-Basin WBF, and 95.09% Continuous mAP (90.00% 11-point mAP) via 4-Basin Cross-Paradigm CNN+Transformer WBF.**
+> **A State-of-the-Art Anchor-Free Object Detector built in PyTorch, achieving 90.30% Continuous mAP (85.95% 11-point mAP) at 53.71 FPS on Apple Neural Engine (23.35 FPS MPS), 92.47% Continuous mAP (87.19% 11p) via Custom Dual-Basin WBF, 95.09% Continuous mAP (90.00% 11-point mAP) via 4-Basin Cross-Paradigm CNN+Transformer WBF, and 581.8 FPS ANE / 68.5 FPS 4-Core ARM CPU with `NovaDet-Nano` (`5.34M` params).**
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch 2.0+](https://img.shields.io/badge/pytorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
@@ -18,11 +18,12 @@ Evaluated across all **4,952 images** of the official Pascal VOC2007 test set us
 
 ### A. Pure Custom `NovaDet` Architectures (100% Hand-Built PyTorch)
 
-| Tier / Model | Backbone Basin | Res | 11-Point mAP | Continuous mAP | Throughput (MPS) |
+| Tier / Model | Backbone Basin | Res | 11-Point mAP | Continuous mAP | Throughput (MPS / Edge / ANE) |
 | :--- | :--- | :---: | :---: | :---: | :--- |
+| **Tier 0 (`NovaDet-Nano`, `5.34M`)** | `MobileNetV3-Large` (COCO) + `96`-ch PAN | `416²` | `66.22%` | `67.82%` | **`581.8 FPS` ANE (`1.72ms`) / `68.5 FPS` 4-Core ARM FP32 / `36.0 FPS` INT8 (`5.7 MB`)** |
 | **Baseline (`NovaDet-Slim v1`)** | ImageNet-1K (`ResNet-50`) | `576²` | `84.13%` | `87.87%` | `23.48 FPS` Fwd / `21.67 FPS` E2E (`46.1ms`) |
 | **Tier 1 (`NovaDet-Slim v2`)** | `FasterRCNN_v2` (COCO Box) | `576²` | `85.75%` | **`90.31%`** | **`23.35 FPS` Fwd / `20.81 FPS` E2E (`48.1ms`)** |
-| **Tier 1+ (`Slim v2` WiSE-FT)** | `FasterRCNN_v2` + KD Basin Soup ($\alpha=0.5$) | `576²` | **`85.95%`** | **`90.30%`** | **`23.35 FPS` Fwd / `20.81 FPS` E2E (`48.1ms`)** |
+| **Tier 1+ (`Slim v2` WiSE-FT)** | `FasterRCNN_v2` + KD Basin Soup ($\alpha=0.5$) | `576²` | **`85.95%`** | **`90.30%`** | **`53.71 FPS` ANE (`18.62ms`, `79.7 MB`) / `23.35 FPS` MPS Fwd** |
 | **`NovaDet-Slim v2` @ 640** | `FasterRCNN_v2` (COCO Box) | `640²` | `86.14%` (`86.21%`*) | `90.86%` (`90.91%`*) | `16.53 FPS` batched eval (`13.83 FPS`*) |
 | **Tier 2 (`NovaDet-Pro`)** | `MaskRCNN_v2` (COCO Mask) | `640²` | **`86.10%`** | **`90.79%`** | **`14.42 FPS` E2E (`69.4ms`) / `16.60 FPS` eval** |
 | **Tier 2+ (2-Basin WBF, 2-View)** | `FasterRCNN_v2` + `MaskRCNN_v2` | `640²` | **`86.89%`** | **`92.07%`** | **`7.00 FPS` E2E (`142.9ms`) / `7.83 FPS` eval** |
@@ -194,13 +195,16 @@ pip install -r requirements.txt
 git lfs pull   # Pull champion checkpoint weights
 ```
 
-### 2. Real-Time Interactive Webcam Demo
+### 2. Real-Time Interactive Webcam Demo & ByteTrack MOT
 
-Run live object detection through your webcam (MacBook FaceTime or external Logitech Brio) with real-time HUD and interactive keyboard controls:
+Run live object detection + zero-training **ByteTrack multi-object tracking** (8-state Kalman filter, persistent `#ID` pills, decaying motion trails) through your webcam or video:
 
 ```bash
-# Default camera (MacBook built-in FaceTime HD)
+# Default camera with live ByteTrack multi-object tracking enabled
 python demo.py
+
+# Disable tracking (raw per-frame detections only)
+python demo.py --no-track
 
 # External webcam (e.g. Logitech Brio / USB Camera)
 python demo.py --source 1
@@ -211,6 +215,7 @@ python demo.py --source path/to/image.jpg
 ```
 
 **Live Keybindings:**
+* `t` : Toggle ByteTrack multi-object tracking & motion trails on/off live
 * `[` / `]` : Dynamically lower or raise confidence threshold on the fly
 * `s` : Capture and save high-resolution snapshot to `detections/`
 * `f` : Toggle Conv+BN fusion live to compare inference frame rates
@@ -239,7 +244,7 @@ Train NovaDet-Slim v2 from official COCO pre-trained weights on the clean datase
 python train_overnight.py --backbone resnet50 --pretrained-source coco_v2 --num-passes 6 --lr 1e-4 --batch-size 4 --image-size 576
 ```
 
-### 5. Exporting Checkpoints (Fused TorchScript & ONNX)
+### 5. Exporting Checkpoints (TorchScript, ONNX INT8 & CoreML ANE)
 
 ```bash
 # Export fused Conv+BN FP32 TorchScript (.pt)
@@ -250,6 +255,12 @@ python export.py --fp16
 
 # Export fused Conv+BN ONNX (opset 17, dynamic batch axis)
 python export.py --format onnx
+
+# Export Dynamic INT8 Quantized ONNX for Raspberry Pi 5 / ARM Edge (5.7 MB for Nano)
+python export.py --checkpoint checkpoints/novadet_nano_best.pt --image-size 416 --format onnx_int8
+
+# Export Apple Neural Engine CoreML FP16 .mlpackage (53.7 FPS Slim v2 / 581.8 FPS Nano)
+python export.py --format coreml
 ```
 
 ---
@@ -259,26 +270,29 @@ python export.py --format onnx
 ```
 ML_vision_model/
 ├── novadet/                        # Core detection framework
-│   ├── backbone.py                 # Multi-tier ResNet-50/101 & ConvNeXt feature extractors
-│   ├── fpn.py                      # Balanced PAFPN + SPPF + BiFPN skips
+│   ├── backbone.py                 # ResNet-50/101, ConvNeXt & MobileNetV3-Large backbones
+│   ├── fpn.py                      # Balanced PAFPN + SPPF + BiFPN skips (configurable width)
 │   ├── attention.py                # Coordinate Attention & CBAM
 │   ├── head.py                     # Decoupled Conv towers with dense highways
 │   ├── losses.py                   # QFL, CIoU, and Cross-Basin Distillation losses
 │   ├── postprocess.py              # High-speed vectorized NMS & box decoding
+│   ├── tracker.py                  # Zero-training ByteTrack (Kalman + two-stage Hungarian MOT)
 │   ├── tta.py                      # Multi-scale flip TTA & Weighted Box Fusion (WBF)
-│   ├── model.py                    # End-to-end model assembly, Conv+BN fusion & export
+│   ├── model.py                    # Model assembly, Conv+BN fusion, TorchScript/ONNX/CoreML export
 │   ├── data/                       # Dataset handling, RFS & clean partition loaders
 │   ├── engine/                     # Trainer, evaluator, and TAL assigner
 │   └── viz/                        # Pareto frontier & progress plotting
 ├── checkpoints/
-│   └── novadet_best.pt             # Tracked base checkpoint (Git LFS)
+│   ├── novadet_v2_wise_ft.pt       # Tier 1+ Real-Time Champion (Git LFS)
+│   ├── novadet_pro_best.pt         # Tier 2 MaskRCNN-v2 Champion (Git LFS)
+│   └── novadet_best.pt             # Legacy v1 Baseline (Git LFS)
 ├── plots/                          # Auto-generated benchmark figures
-├── tests/                          # Unit test suite (distillation, backbones, export, sampling)
-├── demo.py                         # Real-time webcam / video detection HUD
+├── tests/                          # Unit test suite (tracker, nano, quant, distillation, export)
+├── demo.py                         # Real-time webcam / video detection + ByteTrack HUD
 ├── evaluate.py                     # Official VOC2007 evaluation script
-├── export.py                       # Fused FP32/FP16 TorchScript & ONNX exporter
+├── export.py                       # TorchScript, ONNX FP32/INT8 & CoreML ANE exporter
 ├── train_overnight.py              # Multi-pass training & distillation pipeline
-├── results.tsv                     # Full 195-experiment research ledger
+├── results.tsv                     # Full 199-experiment research ledger
 └── requirements.txt                # Python dependencies
 ```
 

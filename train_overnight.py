@@ -58,6 +58,8 @@ def run_overnight_training(
     freeze_backbone_stages: int = 1,
     backbone_type: str = "resnet50",
     pretrained_source: str = "coco_v2",
+    fpn_channels: int = 256,
+    head_convs: int = 4,
     init_head_from: str = None,
     ckpt_prefix: str = None,
     teacher_cache_path: str = None,
@@ -66,7 +68,9 @@ def run_overnight_training(
 ):
     device = torch.device(get_device())
     if ckpt_prefix is None:
-        if backbone_type == "convnext_tiny":
+        if backbone_type in ("mobilenet_v3_large", "mobilenetv3", "nano"):
+            ckpt_prefix = "novadet_nano"
+        elif backbone_type == "convnext_tiny":
             ckpt_prefix = "novadet_base"
         elif backbone_type == "resnet101" or pretrained_source in ("maskrcnn_coco_v2", "maskrcnn_v2"):
             ckpt_prefix = "novadet_pro"
@@ -180,12 +184,14 @@ def run_overnight_training(
             start_pass = 0
             best_dev_map = 0.0
     else:
-        print(f"⚠️ Initializing fresh NovaDet with backbone {backbone_type} (source={pretrained_source})...")
+        print(f"⚠️ Initializing fresh NovaDet with backbone {backbone_type} (source={pretrained_source}, fpn={fpn_channels}, convs={head_convs})...")
         model = NovaDet(
             num_classes=20,
             backbone_type=backbone_type,
             pretrained_backbone=True,
             pretrained_source=pretrained_source,
+            fpn_channels=fpn_channels,
+            head_convs=head_convs,
             use_pafpn=True,
             use_task_aligned=True,
             use_sppf=True,
@@ -313,9 +319,9 @@ def run_overnight_training(
         for batch_idx, (images, targets) in enumerate(train_loader):
             images = images.to(device)
             
-            # Multi-scale training jitter: randomly sample resolution every 8 batches
+            # Multi-scale training jitter: randomly sample resolution centered around image_size every 8 batches
             if multiscale and batch_idx % 8 == 0:
-                cur_sz = random.choice([512, 544, 576, 608, 640])
+                cur_sz = random.choice([max(320, image_size + d) for d in (-64, -32, 0, 32, 64)])
             else:
                 cur_sz = getattr(trainer, 'cur_sz', image_size)
             trainer.cur_sz = cur_sz
@@ -326,6 +332,8 @@ def run_overnight_training(
                 for t in targets:
                     if t['boxes'].shape[0] > 0:
                         t['boxes'] = t['boxes'] * scale_factor
+                    if 'teacher_boxes' in t and t['teacher_boxes'].shape[0] > 0:
+                        t['teacher_boxes'] = t['teacher_boxes'] * scale_factor
             
             predictions = model(images)
             feature_sizes = [(p.shape[2], p.shape[3]) for p in predictions['cls_logits']]
@@ -512,8 +520,11 @@ if __name__ == '__main__':
     parser.add_argument('--ctr-modulation', action='store_true', help='Enable CenternessLogitModulator')
     parser.add_argument('--scale-aware-tal', action='store_true', help='Enable Scale-Aware TAL (beta=3.5 for small GT boxes)')
     parser.add_argument('--freeze-backbone-stages', type=int, default=1, help='Number of backbone stages to freeze (0-2, default: 1)')
-    parser.add_argument('--backbone', type=str, default='resnet50', choices=['resnet50', 'resnet101', 'convnext_tiny'], help='Backbone architecture (default: resnet50)')
+    parser.add_argument('--backbone', type=str, default='resnet50', choices=['resnet50', 'resnet101', 'convnext_tiny', 'mobilenet_v3_large'], help='Backbone architecture (default: resnet50)')
     parser.add_argument('--pretrained-source', type=str, default='coco_v2', choices=['coco_v2', 'maskrcnn_coco_v2', 'imagenet'], help='Pretrained weights source (default: coco_v2)')
+    parser.add_argument('--fpn-channels', type=int, default=256, help='FPN & head channel width (default: 256, Nano: 128)')
+    parser.add_argument('--head-convs', type=int, default=4, help='Number of conv layers per head tower (default: 4, Nano: 2)')
+    parser.add_argument('--no-multiscale', action='store_true', help='Disable multi-scale spatial jitter')
     parser.add_argument('--init-head-from', type=str, default=None, help='Transfer neck/head weights from specified checkpoint')
     parser.add_argument('--ckpt-prefix', type=str, default=None, help='Checkpoint and history filename prefix (default: auto)')
     parser.add_argument('--teacher-cache', type=str, default=None, help='Path to offline teacher pseudo-labels JSON')
@@ -545,6 +556,9 @@ if __name__ == '__main__':
         freeze_backbone_stages=args.freeze_backbone_stages,
         backbone_type=args.backbone,
         pretrained_source=args.pretrained_source,
+        fpn_channels=args.fpn_channels,
+        head_convs=args.head_convs,
+        multiscale=not args.no_multiscale,
         init_head_from=args.init_head_from,
         ckpt_prefix=args.ckpt_prefix,
         teacher_cache_path=args.teacher_cache,

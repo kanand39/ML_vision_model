@@ -1,0 +1,44 @@
+{
+  "novadet_nano_416": {
+    "params_millions": 5.34,
+    "mps_fused_fp32": {
+      "mean_ms": 20.33,
+      "p50_ms": 19.94,
+      "fps": 49.19
+    },
+    "ort_cpu_4thread_fp32": {
+      "size_mb": 20.53,
+      "threads": 4,
+      "mean_ms": 14.61,
+      "p50_ms": 14.61,
+      "fps": 68.46
+    },
+    "ort_cpu_4thread_int8": {
+      "size_mb": 5.7,
+      "threads": 4,
+      "mean_ms": 27.77,
+      "p50_ms": 27.35,
+      "fps": 36.02
+    },
+    "coreml_ane_fp16": {
+      "size_mb": 10.62,
+      "mean_ms": 1.72,
+      "p50_ms": 1.72,
+      "fps": 581.77
+    }
+  },
+  "novadet_slim_v2_576": {
+    "params_millions": 41.54,
+    "mps_fused_fp32": {
+      "mean_ms": 58.06,
+      "p50_ms": 57.34,
+      "fps": 17.22
+    },
+    "coreml_ane_fp16": {
+      "size_mb": 79.69,
+      "mean_ms": 18.62,
+      "p50_ms": 18.26,
+      "fps": 53.71
+    }
+  }
+}

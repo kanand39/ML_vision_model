@@ -197,4 +197,7 @@ experiment	commit	mAP	val_loss	fps	status	description
 195	3edc203	0.859500	0.251663	23.35	KEEP	Exp 195: WiSE-FT Basin Soup (0.5*v2_best + 0.5*kd_pass7 @ 576px) Official Test (0.8595 11p / 0.9030 Cont @ 23.35 FPS Fwd)
 196	5766a9f	0.894100	0.251663	1.89	KEEP	Exp 196: 3-Basin Cross-Paradigm WBF (FasterRCNN_v2 + MaskRCNN_v2 + RT-DETR-R101-O365 @ 640px, wbf_iou=0.60) Official Test (0.8941 11p / 0.9484 Cont; Val: 0.9059 11p / 0.9466 Cont)
 197	5766a9f	0.900028	0.251663	1.61	KEEP	Exp 197: 4-Basin Cross-Backbone WBF (FasterRCNN_v2 + MaskRCNN_v2 + RT-DETR-R101-O365 + D-FINE-XLarge-O365 @ 640px, 6-view) Official Test (0.900028 11p / 0.950915 Cont; Val: 0.9193 11p / 0.9510 Cont)
+198	f258d68	0.662200	0.471900	68.46	KEEP	Exp 198: NovaDet-Nano Edge Tier (MobileNetV3-Large COCO + 96ch LitePAN + 2-conv head, 5.34M params @ 416px, KD 3 passes) Official VOC07 Test (0.6622 11p / 0.6782 Cont; 68.46 FPS 4-core ARM ORT FP32, 36.02 FPS INT8 5.70MB, 581.77 FPS CoreML ANE FP16 10.62MB)
+199	f258d68	0.859500	0.251663	53.71	KEEP	Exp 199: NovaDet-Slim v2 WiSE-FT CoreML ANE FP16 (.mlpackage, 79.69 MB @ 576px) Hardware Acceleration Benchmark (18.62 ms / 53.71 FPS on Apple Neural Engine, >2.3x faster than MPS Fused)
+
 
