@@ -27,20 +27,25 @@ from novadet.postprocess import generate_points, decode_boxes
 class ModelEMA:
     """
     Exponential Moving Average of model parameters for detection stability.
-    Maintains a smoothed copy of model weights for evaluation.
+    Uses standard exponential decay ramp-up so early-epoch random-init weights
+    do not pollute the EMA shadow model.
     """
-    def __init__(self, model: nn.Module, decay: float = 0.995):
+    def __init__(self, model: nn.Module, decay: float = 0.995, tau: float = 2000.0):
         self.decay = decay
+        self.tau = tau
+        self.updates = 0
         self.ema = copy.deepcopy(model).eval()
         for p in self.ema.parameters():
             p.requires_grad_(False)
     
     def update(self, model: nn.Module):
+        self.updates += 1
+        d = self.decay * (1.0 - math.exp(-self.updates / self.tau))
         with torch.no_grad():
             msd = model.state_dict()
             for k, v in self.ema.state_dict().items():
                 if v.dtype.is_floating_point:
-                    v.copy_(v * self.decay + (1.0 - self.decay) * msd[k].detach())
+                    v.copy_(v * d + (1.0 - d) * msd[k].detach())
 
 
 class FCOSTargetAssigner:

@@ -148,7 +148,7 @@ def main():
         print(f"📂 Resuming 80-class NovaDet from {resume_path}...")
         model, ckpt_meta = NovaDet.load_checkpoint(str(resume_path), device=device_str)
         start_epoch = int(ckpt_meta.get("epoch", 0)) + 1
-        best_ap = max(best_ap, float(ckpt_meta.get("best_ap", 0.0)))
+        best_ap = max(best_ap, float(ckpt_meta.get("metrics", {}).get("best_ap", 0.0)))
     else:
         print(f"✨ Initializing 80-class NovaDet ({args.backbone}, source={args.pretrained_source})...")
         model = NovaDet(
@@ -176,7 +176,7 @@ def main():
     cfg.use_tal = True
     cfg.use_quality_focal = True
     cfg.use_ema = True
-    cfg.ema_decay = 0.9998
+    cfg.ema_decay = 0.999
 
     trainer = Trainer(
         model=model,
@@ -251,19 +251,19 @@ def main():
 
         # Save disconnect-safe latest checkpoint
         eval_model = trainer.get_eval_model()
+        ckpt_metrics = {"best_ap": max(best_ap, ap), **eval_metrics}
         eval_model.save_checkpoint(
             str(latest_ckpt),
             epoch=epoch,
-            best_ap=max(best_ap, ap),
-            metrics=eval_metrics,
+            metrics=ckpt_metrics,
         )
         if ap > best_ap:
             best_ap = ap
+            ckpt_metrics["best_ap"] = best_ap
             eval_model.save_checkpoint(
                 str(best_ckpt),
                 epoch=epoch,
-                best_ap=best_ap,
-                metrics=eval_metrics,
+                metrics=ckpt_metrics,
             )
             print(f"🏆 New Best COCO AP: {best_ap:.4f} -> saved to {best_ckpt}")
 

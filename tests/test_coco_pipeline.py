@@ -188,3 +188,21 @@ def test_coco_dataset_compatible_with_mosaic(tmp_path):
     assert img.shape == (3, 320, 320)
     assert target["boxes"].ndim == 2 and target["boxes"].shape[1] == 4
 
+
+def test_coco_checkpoint_save_load_roundtrip(tmp_path):
+    """80-class NovaDet checkpoint save/load must preserve num_classes and COCO metrics."""
+    model = NovaDet(
+        num_classes=80,
+        pretrained_backbone=False,
+        backbone_type="mobilenet_v3_large",
+        fpn_channels=96,
+        head_convs=2,
+    )
+    ckpt_path = tmp_path / "coco_test.pt"
+    model.save_checkpoint(str(ckpt_path), epoch=1, metrics={"best_ap": 0.35, "AP": 0.35})
+    loaded, meta = NovaDet.load_checkpoint(str(ckpt_path), device="cpu")
+    assert loaded.num_classes == 80
+    assert meta["epoch"] == 1
+    assert meta["metrics"]["best_ap"] == pytest.approx(0.35)
+
+
