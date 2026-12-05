@@ -170,3 +170,21 @@ def test_trainer_supports_80_classes_and_train_step():
     step_metrics = trainer.train_step(images, targets)
     assert np.isfinite(step_metrics["total"])
     assert step_metrics["total"] > 0.0
+
+
+def test_coco_dataset_compatible_with_mosaic(tmp_path):
+    """COCODetectionDataset must implement get_raw() so MosaicDataset wraps it cleanly."""
+    from novadet.data.voc_dataset import MosaicDataset
+    from novadet.data.transforms import get_train_transform
+
+    img_dir, ann_path = _build_synthetic_coco(tmp_path)
+    base_ds = COCODetectionDataset(
+        images_dir=img_dir,
+        ann_file=ann_path,
+        transform=get_train_transform(320),
+    )
+    mosaic_ds = MosaicDataset(base_ds, image_size=320, mosaic_prob=1.0)
+    img, target = mosaic_ds[0]
+    assert img.shape == (3, 320, 320)
+    assert target["boxes"].ndim == 2 and target["boxes"].shape[1] == 4
+

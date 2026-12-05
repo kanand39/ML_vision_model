@@ -86,7 +86,8 @@ class COCODetectionDataset(Dataset):
     def __len__(self) -> int:
         return len(self.images)
 
-    def __getitem__(self, idx: int) -> tuple[torch.Tensor, dict]:
+    def get_raw(self, idx: int) -> tuple[Image.Image, dict]:
+        """Return un-transformed (PIL.Image, target) for MosaicDataset compatibility."""
         img_info = self.images[idx]
         img_id = int(img_info["id"])
         img_path = self.images_dir / img_info["file_name"]
@@ -118,12 +119,18 @@ class COCODetectionDataset(Dataset):
             "image_id": img_id,
             "orig_size": (orig_h, orig_w),
         }
+        return image, target
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, dict]:
+        image, target = self.get_raw(idx)
+        img_id = target["image_id"]
+        orig_size = target["orig_size"]
 
         if self.transform is not None:
             image, target = self.transform(image, target)
 
         # Ensure metadata survives transforms that construct a fresh target dict
         target["image_id"] = img_id
-        target["orig_size"] = (orig_h, orig_w)
+        target["orig_size"] = orig_size
 
         return image, target
