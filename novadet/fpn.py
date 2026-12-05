@@ -6,6 +6,7 @@ Uses top-down pathway with lateral connections for rich semantic features
 at all scales.
 """
 
+import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -24,11 +25,11 @@ class SPPF(nn.Module):
         super().__init__()
         mid_channels = in_channels // 2
         self.cv1 = nn.Conv2d(in_channels, mid_channels, kernel_size=1, bias=False)
-        self.gn1 = nn.GroupNorm(min(32, mid_channels), mid_channels)
+        self.gn1 = nn.GroupNorm(math.gcd(32, mid_channels), mid_channels)
         self.act1 = nn.ReLU(inplace=True)
         self.pool = nn.MaxPool2d(kernel_size=pool_size, stride=1, padding=pool_size // 2)
         self.cv2 = nn.Conv2d(mid_channels * 4, out_channels, kernel_size=1, bias=False)
-        self.gn2 = nn.GroupNorm(min(32, out_channels), out_channels)
+        self.gn2 = nn.GroupNorm(math.gcd(32, out_channels), out_channels)
         self.act2 = nn.ReLU(inplace=True)
         # Zero-initialized residual scale for seamless transfer
         self.gamma = nn.Parameter(torch.zeros(1))

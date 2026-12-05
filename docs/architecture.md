@@ -1,15 +1,16 @@
-# NovaDet v2.1 Architecture — Technical Deep Dive
+# NovaDet v2.2 Architecture — Technical Deep Dive
 
 ## 1. System Overview & Multi-Tier Stack
 
-NovaDet is a high-throughput, anchor-free object detection framework built in PyTorch and optimized for Apple Silicon (MPS), CUDA, and ONNX/TorchScript deployment. Across 197 controlled experiments under a zero-leakage Pascal VOC 07+12 split (`14,041` train / `2,510` val / `4,952` test), the system spans two locked production tiers plus a cross-paradigm offline ceiling:
+NovaDet is a high-throughput, anchor-free object detection & tracking framework built in PyTorch and optimized for Apple Silicon (MPS + CoreML Neural Engine), CUDA, and ARM Edge (ONNX Runtime). Across 199 controlled experiments under a zero-leakage Pascal VOC 07+12 split (`14,041` train / `2,510` val / `4,952` test), the system spans four deployment tiers:
 
-| Tier | Model / Configuration | Input Res | VOC07 Test 11p | VOC07 Test Cont | MPS Latency / Throughput |
+| Tier | Model / Configuration | Input Res | VOC07 Test 11p | VOC07 Test Cont | Hardware Latency / Throughput |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **Tier 1 (Real-Time)** | `NovaDet-Slim v2` WiSE-FT (`novadet_v2_wise_ft.pt`) | `576²` | **`85.95%`** | **`90.30%`** | **`42.8ms` (`23.35 FPS` Fwd / `20.81` E2E)** |
-| **Tier 2 (High-Acc Single)** | `NovaDet-Pro` (`novadet_pro_best.pt`, MaskRCNN-v2 basin) | `640²` | **`86.10%`** | **`90.79%`** | **`69.4ms` (`14.42 FPS` E2E)** |
-| **Tier 2+ (Custom 2-Basin)** | `Slim v2` + `Pro` 4-View WBF Ensemble | `640²` | **`87.19%`** | **`92.47%`** | `242.1ms` (`4.13 FPS`) |
-| **Offline SOTA (4-Basin)** | `NovaDet` 2-Basin + `RT-DETR-R101-O365` + `D-FINE-XLarge-O365` | `640²` | **`90.00%`** | **`95.09%`** | `621.1ms` (`1.61 FPS`, `99.91%` GT Recall) |
+| **Tier 0 (Edge Nano)** | `NovaDet-Nano` (`MobileNetV3-Large`, `5.34M` params) | `416²` | `66.22%` | `67.82%` | **`1.72ms` (`581.8 FPS` ANE) / `14.61ms` (`68.5 FPS` 4-Core ARM) / `5.7 MB` INT8** |
+| **Tier 1 (Real-Time)** | `NovaDet-Slim v2` WiSE-FT (`novadet_v2_wise_ft.pt`) | `576²` | **`85.95%`** | **`90.30%`** | **`18.62ms` (`53.71 FPS` ANE) / `42.8ms` (`23.35 FPS` MPS Fwd)** |
+| **Tier 2 (High-Acc Single)** | `NovaDet-Pro` (`novadet_pro_best.pt`, MaskRCNN-v2 basin) | `640²` | **`86.10%`** | **`90.79%`** | **`69.4ms` (`14.42 FPS` MPS E2E)** |
+| **Tier 2+ (Custom 2-Basin)** | `Slim v2` + `Pro` 4-View WBF Ensemble | `640²` | **`87.19%`** | **`92.47%`** | `242.1ms` (`4.13 FPS` MPS) |
+| **Offline SOTA (4-Basin)** | `NovaDet` 2-Basin + `RT-DETR-R101-O365` + `D-FINE-XLarge-O365` | `640²` | **`90.00%`** | **`95.09%`** | `621.1ms` (`1.61 FPS` MPS, `99.91%` GT Recall) |
 
 ---
 
@@ -46,9 +47,10 @@ Empirically, ImageNet-1K classification pretraining underperforms on cluttered i
 
 ---
 
-## 4. Production Export (`export.py`)
+## 4. Production Export & Live Tracking (`export.py`, `novadet/tracker.py`)
 
-`NovaDet.export_torchscript` and `NovaDet.export_onnx` wrap the fused detector in a static 15-tensor tuple output (`cls_p3..p7, bbox_p3..p7, ctr_p3..p7`), supporting:
-- **Fused FP32 TorchScript**: `158.9 MB`
-- **Fused FP16 TorchScript**: `79.7 MB` (`2.0x` size reduction)
-- **Dynamic-Batch ONNX (`opset 17`)**: Portable CPU/GPU/ORT deployment
+`NovaDet` wraps the fused detector in a static 15-tensor tuple output (`cls_p3..p7, bbox_p3..p7, ctr_p3..p7`), supporting:
+- **CoreML ANE FP16 (`.mlpackage`)**: Runs natively on the Apple Neural Engine (`18.62ms` / `53.71 FPS` @ `79.69 MB` for `Slim v2`; `1.72ms` / `581.77 FPS` @ `10.62 MB` for `Nano`).
+- **Dynamic INT8 ONNX (`export_onnx_int8`)**: Compresses `NovaDet-Nano` to `5.70 MB` (`3.6x` reduction) for Raspberry Pi 5 / ARM edge deployment (`36.02 FPS` INT8 / `68.46 FPS` FP32 on 4-core ARM CPU).
+- **Fused FP32 / FP16 TorchScript**: `158.9 MB` FP32 / `79.7 MB` FP16.
+- **Zero-Training ByteTrack MOT (`novadet/tracker.py`)**: 8-state constant-velocity Kalman filter (`cx, cy, w, h, vx, vy, vw, vh`) with two-stage Hungarian IoU association (high-confidence first, then low-score occlusion recovery) integrated directly into `demo.py` (`t` hotkey).

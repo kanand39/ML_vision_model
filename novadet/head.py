@@ -459,12 +459,13 @@ class FCOSHead(nn.Module):
                     reg_end = self.reg_tower[6:](reg_mid)
                     reg_feat = self.dense_reg_highway(reg_mid, reg_end, reg_early)
                 else:
-                    cls_mid = self.cls_tower[:6](feature)
-                    cls_end = self.cls_tower[6:](cls_mid)
+                    mid_split = max(3, (len(self.cls_tower) // 6) * 3)
+                    cls_mid = self.cls_tower[:mid_split](feature)
+                    cls_end = self.cls_tower[mid_split:](cls_mid)
                     cls_feat = self.dense_cls_highway(cls_mid, cls_end)
                     
-                    reg_mid = self.reg_tower[:6](feature)
-                    reg_end = self.reg_tower[6:](reg_mid)
+                    reg_mid = self.reg_tower[:mid_split](feature)
+                    reg_end = self.reg_tower[mid_split:](reg_mid)
                     reg_feat = self.dense_reg_highway(reg_mid, reg_end)
             else:
                 cls_feat = self.cls_tower(feature)

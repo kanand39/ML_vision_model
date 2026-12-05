@@ -232,6 +232,114 @@ class ConvNeXtBackbone(nn.Module):
         return [self.OUT_CHANNELS["C3"], self.OUT_CHANNELS["C4"], self.OUT_CHANNELS["C5"]]
 
 
+class MobileNetV3LargeBackbone(nn.Module):
+    """
+    MobileNetV3-Large ultra-lightweight edge backbone for NovaDet-Nano (Raspberry Pi 5 / ARM tier).
+
+    Extracts multi-scale inverted-residual + Squeeze-and-Excitation hierarchies:
+      - C2: stride 4,   24 channels (features[0..3])
+      - C3: stride 8,   40 channels (features[4..6])
+      - C4: stride 16, 112 channels (features[7..12])
+      - C5: stride 32, 960 channels (features[13..16])
+
+    Supports COCO-detection pretraining from FasterRCNN_MobileNet_V3_Large_FPN_Weights.COCO_V1
+    and recursive Conv2d+BatchNorm2d fusion across all Conv2dNormActivation blocks.
+    """
+
+    OUT_CHANNELS = {
+        "C2": 24,
+        "C3": 40,
+        "C4": 112,
+        "C5": 960,
+    }
+
+    def __init__(
+        self,
+        pretrained: bool = True,
+        pretrained_source: str = "coco_v2",
+        freeze_bn: bool = True,
+        freeze_stages: int = 1,
+    ):
+        super().__init__()
+        from torchvision.models import mobilenet_v3_large, MobileNet_V3_Large_Weights
+
+        if pretrained and pretrained_source == "imagenet":
+            base = mobilenet_v3_large(weights=MobileNet_V3_Large_Weights.IMAGENET1K_V2)
+        else:
+            base = mobilenet_v3_large(weights=None)
+            if pretrained and pretrained_source in ("coco_v2", "maskrcnn_coco_v2", "coco"):
+                import torchvision.models.detection as det
+                det_m = det.fasterrcnn_mobilenet_v3_large_fpn(
+                    weights=det.FasterRCNN_MobileNet_V3_Large_FPN_Weights.COCO_V1
+                )
+                # FrozenBatchNorm2d omits num_batches_tracked; load all learned weights/stats cleanly
+                missing, unexpected = base.features.load_state_dict(
+                    det_m.backbone.body.state_dict(), strict=False
+                )
+                non_tracker_missing = [k for k in missing if not k.endswith("num_batches_tracked")]
+                if non_tracker_missing or unexpected:
+                    raise RuntimeError(
+                        f"MobileNetV3 COCO transfer mismatch: missing={non_tracker_missing}, unexpected={unexpected}"
+                    )
+
+        feats = base.features
+        self.stage_c2 = nn.Sequential(*[feats[i] for i in range(0, 4)])
+        self.stage_c3 = nn.Sequential(*[feats[i] for i in range(4, 7)])
+        self.stage_c4 = nn.Sequential(*[feats[i] for i in range(7, 13)])
+        self.stage_c5 = nn.Sequential(*[feats[i] for i in range(13, 17)])
+
+        self.freeze_bn = freeze_bn
+        self.freeze_stages = freeze_stages
+        if freeze_stages >= 1:
+            for p in self.stage_c2.parameters():
+                p.requires_grad = False
+        if freeze_stages >= 2:
+            for p in self.stage_c3.parameters():
+                p.requires_grad = False
+        if self.freeze_bn:
+            self._freeze_batch_norm()
+
+    def _freeze_batch_norm(self):
+        for module in self.modules():
+            if isinstance(module, (nn.BatchNorm2d, nn.SyncBatchNorm)):
+                module.eval()
+                for param in module.parameters():
+                    param.requires_grad = False
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.freeze_bn:
+            self._freeze_batch_norm()
+        return self
+
+    def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        c2 = self.stage_c2(x)
+        c3 = self.stage_c3(c2)
+        c4 = self.stage_c4(c3)
+        c5 = self.stage_c5(c4)
+        return {"C2": c2, "C3": c3, "C4": c4, "C5": c5}
+
+    def get_out_channels(self) -> list[int]:
+        return [self.OUT_CHANNELS["C3"], self.OUT_CHANNELS["C4"], self.OUT_CHANNELS["C5"]]
+
+    def fuse(self):
+        """Recursively fuse all sequential (Conv2d, BatchNorm2d) pairs across MobileNetV3 blocks."""
+        from torch.nn.utils.fusion import fuse_conv_bn_eval
+
+        self.eval()
+
+        def _fuse_seq(mod: nn.Module):
+            for child in mod.children():
+                if isinstance(child, nn.Sequential) and len(child) >= 2:
+                    if isinstance(child[0], nn.Conv2d) and isinstance(child[1], (nn.BatchNorm2d, nn.SyncBatchNorm)):
+                        child[0] = fuse_conv_bn_eval(child[0], child[1])
+                        child[1] = nn.Identity()
+                _fuse_seq(child)
+
+        _fuse_seq(self)
+        return self
+
+
 def build_backbone(
     backbone_type: str = "resnet50",
     pretrained: bool = True,
@@ -255,5 +363,14 @@ def build_backbone(
         )
     elif backbone_type in ("convnext_tiny", "convnext"):
         return ConvNeXtBackbone(pretrained=pretrained, freeze_stages=freeze_stages)
+    elif backbone_type in ("mobilenet_v3_large", "mobilenetv3", "nano"):
+        return MobileNetV3LargeBackbone(
+            pretrained=pretrained,
+            pretrained_source=pretrained_source,
+            freeze_bn=True,
+            freeze_stages=freeze_stages,
+        )
     else:
-        raise ValueError(f"Unknown backbone_type '{backbone_type}'. Supported: 'resnet50', 'resnet101', 'convnext_tiny'")
+        raise ValueError(
+            f"Unknown backbone_type '{backbone_type}'. Supported: 'resnet50', 'resnet101', 'convnext_tiny', 'mobilenet_v3_large'"
+        )

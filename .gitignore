@@ -20,6 +20,7 @@ checkpoints/*.pt
 !checkpoints/novadet_best.pt
 !checkpoints/novadet_v2_wise_ft.pt
 !checkpoints/novadet_pro_best.pt
+!checkpoints/novadet_nano_best.pt
 
 # Gemini / AGY local configuration artifacts (handled globally in ~/.gemini/)
 GEMINI.md

@@ -14,6 +14,7 @@ Usage:
 
 Interactive Controls in Webcam Window:
     [ / ]   : Decrease / Increase confidence threshold by 0.05
+    t       : Toggle ByteTrack persistent IDs & motion trails live
     s       : Save high-resolution snapshot with detections to 'detections/'
     f       : Toggle Conv+BN fusion live
     q / ESC : Exit demo
@@ -36,6 +37,7 @@ from torchvision import transforms
 
 from config import CHECKPOINT_DIR, VOC_CLASSES, get_device
 from novadet.model import NovaDet
+from novadet.tracker import ByteTracker
 
 # ─── Curated Modern Palette for Pascal VOC (20 Classes) ──────────────────────
 # Hex colors mapped to BGR for OpenCV
@@ -80,6 +82,7 @@ def draw_hud(
     num_detections: int,
     device_name: str,
     fused: bool,
+    tracking: bool = False,
 ) -> np.ndarray:
     """Draw a modern translucent HUD banner at the top of the frame."""
     h, w, _ = frame.shape
@@ -95,18 +98,79 @@ def draw_hud(
 
     # Info chips
     title = f"NovaDet-Slim | {device_name}"
-    metrics = f"FPS: {fps:.1f} ({latency_ms:.1f} ms) | Thresh: {threshold:.2f} | Detections: {num_detections}"
-    mode = "FUSED" if fused else "STANDARD"
+    obj_label = "Tracks" if tracking else "Detections"
+    metrics = f"FPS: {fps:.1f} ({latency_ms:.1f} ms) | Thresh: {threshold:.2f} | {obj_label}: {num_detections}"
+    mode = ("FUSED+TRACK" if tracking else "FUSED") if fused else ("TRACK" if tracking else "STANDARD")
 
     cv2.putText(frame, title, (14, 26), cv2.FONT_HERSHEY_DUPLEX, 0.65, (248, 250, 252), 1, cv2.LINE_AA)
     cv2.putText(frame, metrics, (260, 26), cv2.FONT_HERSHEY_DUPLEX, 0.55, (226, 232, 240), 1, cv2.LINE_AA)
 
     # Mode badge
     badge_color = (16, 185, 129) if fused else (148, 163, 184)  # green if fused
-    cv2.rectangle(frame, (w - 110, 8), (w - 14, 34), badge_color, 1)
-    cv2.putText(frame, mode, (w - 100, 25), cv2.FONT_HERSHEY_DUPLEX, 0.45, badge_color, 1, cv2.LINE_AA)
+    badge_w = 134 if tracking else 96
+    cv2.rectangle(frame, (w - badge_w - 14, 8), (w - 14, 34), badge_color, 1)
+    cv2.putText(frame, mode, (w - badge_w - 6, 25), cv2.FONT_HERSHEY_DUPLEX, 0.43, badge_color, 1, cv2.LINE_AA)
 
     return frame
+
+
+def draw_tracks(
+    frame: np.ndarray,
+    tracks: list[dict],
+    model_size: int = 576,
+) -> tuple[np.ndarray, int]:
+    """Render tracked bounding boxes, #ID pills, and decaying motion trajectory polylines."""
+    h, w, _ = frame.shape
+    scale_x = w / float(model_size)
+    scale_y = h / float(model_size)
+
+    for trk in tracks:
+        box = trk["box"]
+        score = trk["score"]
+        cls_id = int(trk["label"])
+        tid = int(trk["track_id"])
+        trail = trk.get("trail", [])
+
+        x1 = max(0, min(w - 1, int(box[0] * scale_x)))
+        y1 = max(0, min(h - 1, int(box[1] * scale_y)))
+        x2 = max(0, min(w - 1, int(box[2] * scale_x)))
+        y2 = max(0, min(h - 1, int(box[3] * scale_y)))
+
+        cls_name = VOC_CLASSES[cls_id] if 0 <= cls_id < len(VOC_CLASSES) else f"class_{cls_id}"
+        color = CLASS_BGR_COLORS[cls_id % len(CLASS_BGR_COLORS)]
+
+        # 1. Decaying motion trail polyline
+        if len(trail) >= 2:
+            pts = [(int(cx * scale_x), int(cy * scale_y)) for cx, cy in trail]
+            n_pts = len(pts)
+            for idx in range(1, n_pts):
+                thickness = max(1, int(1 + 3.0 * (idx / float(n_pts))))
+                cv2.line(frame, pts[idx - 1], pts[idx], color, thickness, cv2.LINE_AA)
+
+        # 2. Bounding box + center dot
+        cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2, cv2.LINE_AA)
+
+        # 3. Persistent #ID pill label
+        label_text = f"#{tid} {cls_name} {int(score * 100)}%"
+        (tw, th), _ = cv2.getTextSize(label_text, cv2.FONT_HERSHEY_DUPLEX, 0.50, 1)
+        pill_y1 = max(0, y1 - th - 8)
+        pill_y2 = y1
+        pill_x1 = x1
+        pill_x2 = min(w - 1, x1 + tw + 10)
+
+        cv2.rectangle(frame, (pill_x1, pill_y1), (pill_x2, pill_y2), color, -1)
+        cv2.putText(
+            frame,
+            label_text,
+            (pill_x1 + 5, pill_y2 - 4),
+            cv2.FONT_HERSHEY_DUPLEX,
+            0.50,
+            (15, 23, 42),
+            1,
+            cv2.LINE_AA,
+        )
+
+    return frame, len(tracks)
 
 
 def draw_detections(
@@ -182,6 +246,7 @@ def main():
     parser.add_argument("--threshold", type=float, default=0.35, help="Initial confidence threshold (default: 0.35)")
     parser.add_argument("--nms-threshold", type=float, default=0.5, help="NMS IoU threshold (default: 0.5)")
     parser.add_argument("--no-fuse", action="store_true", help="Disable Conv+BN fusion")
+    parser.add_argument("--no-track", action="store_true", help="Disable ByteTrack multi-object ID tracking in video/webcam streams")
     parser.add_argument("--save-only", action="store_true", help="Save predictions without opening GUI window")
     args = parser.parse_args()
 
@@ -308,9 +373,12 @@ def main():
     cur_thresh = args.threshold
     fps_smooth = 20.0
     frame_idx = 0
+    tracking_enabled = not args.no_track
+    tracker = ByteTracker(high_thresh=cur_thresh, low_thresh=0.10, match_iou=0.25, max_age=25, min_hits=2)
 
     print("\n🎮 Live Controls:")
     print("  • '[' / ']' : Lower / Raise confidence threshold")
+    print("  • 't'       : Toggle ByteTrack persistent IDs & motion trails live")
     print("  • 's'       : Capture snapshot to 'detections/'")
     print("  • 'f'       : Toggle Conv+BN fusion live")
     print("  • 'q' / ESC : Quit (in OpenCV window)")
@@ -341,12 +409,23 @@ def main():
             elif device.type == "cuda":
                 torch.cuda.synchronize()
 
+            if tracking_enabled:
+                active_tracks = tracker.update(
+                    results[0]["boxes"],
+                    results[0]["scores"],
+                    results[0]["labels"],
+                    high_thresh=cur_thresh,
+                )
+
             dur_sec = time.time() - t0
             cur_fps = 1.0 / max(dur_sec, 1e-4)
             fps_smooth = 0.90 * fps_smooth + 0.10 * cur_fps
 
             # Render annotations and HUD
-            annotated_frame, det_count = draw_detections(frame, results[0], cur_thresh, model_size=args.image_size)
+            if tracking_enabled:
+                annotated_frame, det_count = draw_tracks(frame, active_tracks, model_size=args.image_size)
+            else:
+                annotated_frame, det_count = draw_detections(frame, results[0], cur_thresh, model_size=args.image_size)
             annotated_frame = draw_hud(
                 annotated_frame,
                 fps=fps_smooth,
@@ -355,6 +434,7 @@ def main():
                 num_detections=det_count,
                 device_name=device_label,
                 fused=is_fused,
+                tracking=tracking_enabled,
             )
 
             cv2.imshow(window_name, annotated_frame)
@@ -378,6 +458,11 @@ def main():
             elif key == ord("["):
                 cur_thresh = max(0.05, cur_thresh - 0.05)
                 print(f"🎯 Confidence Threshold: {cur_thresh:.2f}")
+            elif key in (ord("t"), ord("T")):
+                tracking_enabled = not tracking_enabled
+                if not tracking_enabled:
+                    tracker.reset()
+                print(f"🛰️ ByteTrack Tracking: {'ENABLED' if tracking_enabled else 'DISABLED'}")
             elif key in (ord("s"), ord("S")):
                 out_dir = PROJECT_ROOT / "detections"
                 out_dir.mkdir(exist_ok=True)
