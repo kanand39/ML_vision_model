@@ -199,5 +199,6 @@ experiment	commit	mAP	val_loss	fps	status	description
 197	5766a9f	0.900028	0.251663	1.61	KEEP	Exp 197: 4-Basin Cross-Backbone WBF (FasterRCNN_v2 + MaskRCNN_v2 + RT-DETR-R101-O365 + D-FINE-XLarge-O365 @ 640px, 6-view) Official Test (0.900028 11p / 0.950915 Cont; Val: 0.9193 11p / 0.9510 Cont)
 198	f258d68	0.662200	0.471900	68.46	KEEP	Exp 198: NovaDet-Nano Edge Tier (MobileNetV3-Large COCO + 96ch LitePAN + 2-conv head, 5.34M params @ 416px, KD 3 passes) Official VOC07 Test (0.6622 11p / 0.6782 Cont; 68.46 FPS 4-core ARM ORT FP32, 36.02 FPS INT8 5.70MB, 581.77 FPS CoreML ANE FP16 10.62MB)
 199	f258d68	0.859500	0.251663	53.71	KEEP	Exp 199: NovaDet-Slim v2 WiSE-FT CoreML ANE FP16 (.mlpackage, 79.69 MB @ 576px) Hardware Acceleration Benchmark (18.62 ms / 53.71 FPS on Apple Neural Engine, >2.3x faster than MPS Fused)
+200	0a132e8	0.697900	0.454230	68.46	KEEP	Exp 200: NovaDet-Nano Converged Pass 9 (MobileNetV3-Large COCO + 96ch PAN, 5.34M @ 416px, KD + Mosaic + EMA) Official VOC07 Test (0.6979 11p / 0.7178 Cont, +3.57% 11p / +3.96% Cont over Pass 3; 581.8 FPS ANE, 68.5 FPS 4-core ARM FP32, 36.0 FPS INT8 5.7MB)
 
 

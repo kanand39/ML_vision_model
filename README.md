@@ -20,7 +20,7 @@ Evaluated across all **4,952 images** of the official Pascal VOC2007 test set us
 
 | Tier / Model | Backbone Basin | Res | 11-Point mAP | Continuous mAP | Throughput (MPS / Edge / ANE) |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **Tier 0 (`NovaDet-Nano`, `5.34M`)** | `MobileNetV3-Large` (COCO) + `96`-ch PAN | `416²` | `66.22%` | `67.82%` | **`581.8 FPS` ANE (`1.72ms`) / `68.5 FPS` 4-Core ARM FP32 / `36.0 FPS` INT8 (`5.7 MB`)** |
+| **Tier 0 (`NovaDet-Nano`, `5.34M`)** | `MobileNetV3-Large` (COCO) + `96`-ch PAN | `416²` | **`69.79%`** | **`71.78%`** | **`581.8 FPS` ANE (`1.72ms`) / `68.5 FPS` 4-Core ARM FP32 / `36.0 FPS` INT8 (`5.7 MB`)** |
 | **Baseline (`NovaDet-Slim v1`)** | ImageNet-1K (`ResNet-50`) | `576²` | `84.13%` | `87.87%` | `23.48 FPS` Fwd / `21.67 FPS` E2E (`46.1ms`) |
 | **Tier 1 (`NovaDet-Slim v2`)** | `FasterRCNN_v2` (COCO Box) | `576²` | `85.75%` | **`90.31%`** | **`23.35 FPS` Fwd / `20.81 FPS` E2E (`48.1ms`)** |
 | **Tier 1+ (`Slim v2` WiSE-FT)** | `FasterRCNN_v2` + KD Basin Soup ($\alpha=0.5$) | `576²` | **`85.95%`** | **`90.30%`** | **`53.71 FPS` ANE (`18.62ms`, `79.7 MB`) / `23.35 FPS` MPS Fwd** |

@@ -6,7 +6,7 @@ NovaDet is a high-throughput, anchor-free object detection & tracking framework 
 
 | Tier | Model / Configuration | Input Res | VOC07 Test 11p | VOC07 Test Cont | Hardware Latency / Throughput |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **Tier 0 (Edge Nano)** | `NovaDet-Nano` (`MobileNetV3-Large`, `5.34M` params) | `416²` | `66.22%` | `67.82%` | **`1.72ms` (`581.8 FPS` ANE) / `14.61ms` (`68.5 FPS` 4-Core ARM) / `5.7 MB` INT8** |
+| **Tier 0 (Edge Nano)** | `NovaDet-Nano` (`MobileNetV3-Large`, `5.34M` params) | `416²` | **`69.79%`** | **`71.78%`** | **`1.72ms` (`581.8 FPS` ANE) / `14.61ms` (`68.5 FPS` 4-Core ARM) / `5.7 MB` INT8** |
 | **Tier 1 (Real-Time)** | `NovaDet-Slim v2` WiSE-FT (`novadet_v2_wise_ft.pt`) | `576²` | **`85.95%`** | **`90.30%`** | **`18.62ms` (`53.71 FPS` ANE) / `42.8ms` (`23.35 FPS` MPS Fwd)** |
 | **Tier 2 (High-Acc Single)** | `NovaDet-Pro` (`novadet_pro_best.pt`, MaskRCNN-v2 basin) | `640²` | **`86.10%`** | **`90.79%`** | **`69.4ms` (`14.42 FPS` MPS E2E)** |
 | **Tier 2+ (Custom 2-Basin)** | `Slim v2` + `Pro` 4-View WBF Ensemble | `640²` | **`87.19%`** | **`92.47%`** | `242.1ms` (`4.13 FPS` MPS) |

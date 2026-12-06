@@ -31,5 +31,71 @@
     "fps": 26.244822996997364,
     "pass_duration_min": 693.5855678677559,
     "is_best": true
+  },
+  {
+    "pass": 4,
+    "avg_loss": 0.5246559711071281,
+    "dev_mAP_11point": 0.6595293952262701,
+    "dev_mAP_raw": 0.6557050839838713,
+    "dev_mAP_ema": 0.6595293952262701,
+    "dev_mAP_continuous": 0.6755119091494444,
+    "fps": 11.878063836147772,
+    "pass_duration_min": 55.73961449861527,
+    "is_best": true
+  },
+  {
+    "pass": 5,
+    "avg_loss": 0.505451307480872,
+    "dev_mAP_11point": 0.6672671709093476,
+    "dev_mAP_raw": 0.6628574664023479,
+    "dev_mAP_ema": 0.6672671709093476,
+    "dev_mAP_continuous": 0.6837245610160063,
+    "fps": 28.25654132658858,
+    "pass_duration_min": 52.96930124759674,
+    "is_best": true
+  },
+  {
+    "pass": 6,
+    "avg_loss": 0.48713492773544964,
+    "dev_mAP_11point": 0.6747530792753167,
+    "dev_mAP_raw": 0.6688366026528956,
+    "dev_mAP_ema": 0.6747530792753167,
+    "dev_mAP_continuous": 0.6908432058637243,
+    "fps": 31.36569006377907,
+    "pass_duration_min": 51.94105444351832,
+    "is_best": true
+  },
+  {
+    "pass": 7,
+    "avg_loss": 0.47035440106233933,
+    "dev_mAP_11point": 0.6795192382421232,
+    "dev_mAP_raw": 0.675337977278057,
+    "dev_mAP_ema": 0.6795192382421232,
+    "dev_mAP_continuous": 0.6962815937767838,
+    "fps": 33.50314802567894,
+    "pass_duration_min": 57.58345523277919,
+    "is_best": true
+  },
+  {
+    "pass": 8,
+    "avg_loss": 0.46256946579245994,
+    "dev_mAP_11point": 0.6799676309286653,
+    "dev_mAP_raw": 0.6775143303143216,
+    "dev_mAP_ema": 0.6799676309286653,
+    "dev_mAP_continuous": 0.6977899506653915,
+    "fps": 33.24229781577591,
+    "pass_duration_min": 55.1730997522672,
+    "is_best": true
+  },
+  {
+    "pass": 9,
+    "avg_loss": 0.45422958303933997,
+    "dev_mAP_11point": 0.6817589059179194,
+    "dev_mAP_raw": 0.6817589059179194,
+    "dev_mAP_ema": 0.6809654219743444,
+    "dev_mAP_continuous": 0.7007600479577114,
+    "fps": 28.583713048175944,
+    "pass_duration_min": 60.42786170244217,
+    "is_best": true
   }
 ]

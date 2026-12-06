@@ -22,3 +22,4 @@
 | **197** | **4-Basin Cross-Backbone WBF (SOTA Ceiling)** | `+ D-FINE-XLarge-O365` (`HGNetv2`) | `640²` | **`91.93%` / `95.10%`** | **`90.00%` / `95.09%`** | `1.61` |
 | **198** | **`NovaDet-Nano` Edge Tier (`5.34M` params, KD)** | `MobileNetV3-Large` + `96`-ch PAN | `416²` | `64.51%` / `65.90%` | **`66.22%` / `67.82%`** | `68.5` ARM / `581.8` ANE |
 | **199** | **`Slim v2` WiSE-FT CoreML ANE FP16** | `FasterRCNN_v2` `.mlpackage` (`79.7 MB`) | `576²` | `85.80%` / `89.88%` | **`85.95%` / `90.30%`** | **`53.71` ANE (`18.62ms`)** |
+| **200** | **`NovaDet-Nano` Converged (Pass 9, KD + EMA)** | `MobileNetV3-Large` + `96`-ch PAN | `416²` | `68.18%` / `70.08%` | **`69.79%` / `71.78%`** | `68.5` ARM / `581.8` ANE |
